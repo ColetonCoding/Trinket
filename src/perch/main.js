@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { Stash } = require('../brain/stash');
+const { Stash, DEFAULT_PERSONALITY } = require('../brain/stash');
 const { Brain } = require('../brain/brain');
 const { createLlm } = require('../brain/llm');
 const { Nest } = require('../nest/nest');
@@ -264,7 +264,7 @@ function openSettings() {
   if (settingsWindow && !settingsWindow.isDestroyed()) return settingsWindow.focus();
   settingsWindow = new BrowserWindow({
     width: 500,
-    height: 760,
+    height: 860,
     title: 'Trinket settings',
     autoHideMenuBar: true,
     icon: path.join(__dirname, '../../assets/icon.png'),
@@ -401,11 +401,14 @@ function start() {
       addresses: localAddresses(),
       port: DEFAULT_PORT,
       serverError: status.serverError,
+      personality: nest ? nest.stash.personality().trim() : '',
+      defaultPersonality: DEFAULT_PERSONALITY.trim(),
+      hasNest: !!nest,
     };
   });
   ipcMain.handle('settings:save', (_e, values) => {
     const c = loadConfig();
-    const before = JSON.stringify([c.mode, c.nestAddress, c.flockPassword]);
+    const before = JSON.stringify([c.mode, c.nestAddress || '', c.flockPassword]);
     c.mode = ['solo', 'nest', 'perch'].includes(values.mode) ? values.mode : 'solo';
     c.userName = String(values.userName || '').trim().slice(0, 40) || os.userInfo().username;
     c.ignore = String(values.ignore || '').split(/[\n,]/).map((s) => s.trim().replace(/\.exe$/i, '')).filter(Boolean);
@@ -416,6 +419,7 @@ function start() {
     const password = String(values.flockPassword || '').trim();
     if (password) c.flockPassword = seal(password);
     saveConfig(c);
+    if (nest && typeof values.personality === 'string') nest.stash.setPersonality(values.personality);
 
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: c.autoStart });
     if (before !== JSON.stringify([c.mode, c.nestAddress, c.flockPassword])) {

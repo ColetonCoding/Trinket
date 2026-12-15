@@ -37,7 +37,11 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "artifactName": "Trinket-Setup.exe"
+      "artifactName": "Trinket-Setup.exe",
+      "createDesktopShortcut": false,
+      "shortcutName": "Trinket",
+      "uninstallDisplayName": "Trinket",
+      "deleteAppDataOnUninstall": false
     },
     "publish": [
       {

@@ -33,7 +33,8 @@ function setPose(name, thenRestAfter) {
   clearInterval(talkTimer);
   asleep = name === 'sleepy';
   face(name);
-  if (thenRestAfter) poseTimer = setTimeout(() => setPose('interested'), thenRestAfter);
+  poseTimer = thenRestAfter ? setTimeout(() => setPose('interested'), thenRestAfter) : null;
+  clearTimeout(fidgetTimer);
   clearTimeout(sleepTimer);
   if (!asleep) sleepTimer = setTimeout(() => { if (bubble.hidden && !carried) setPose('sleepy'); }, SLEEP_AFTER);
 }
@@ -44,6 +45,29 @@ function talk(words) {
   talkTimer = setInterval(() => { open = !open; face(open ? 'talking' : 'interested'); }, 170);
   poseTimer = setTimeout(() => setPose('interested'), Math.min(3200, 700 + words.length * 30));
 }
+
+// ---- little signs of life while nothing is happening ----
+// Now and then he hops, squints at something, or looks pleased with himself. These do
+// not count as being awake: left alone long enough he still dozes off.
+let fidgetTimer = null;
+function fidget() {
+  const quiet = view === 'none' && !asleep && !carried && !inFlight && !arriving && !hasLetter && !jumping
+    && !crow.classList.contains('away') && !crow.matches(':hover') && !poseTimer;
+  if (quiet) {
+    const roll = Math.random();
+    if (roll < 0.4) hop();
+    else {
+      const glance = roll < 0.75 ? 'suspicious' : 'delighted';
+      face(glance);
+      fidgetTimer = setTimeout(() => {
+        // Only put his usual face back if nothing else has happened to it meanwhile.
+        if (pose.src.endsWith(`/${glance}.png`) && view === 'none' && !asleep) face('interested');
+      }, 1100);
+    }
+  }
+  setTimeout(fidget, 25000 + Math.random() * 40000);
+}
+setTimeout(fidget, 30000);
 
 // ---- action frames: flying, holding mail, jumping onto the pointer, riding it ----
 const action = $('action');

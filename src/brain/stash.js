@@ -36,6 +36,12 @@ class Stash {
     if (!fs.existsSync(p)) fs.writeFileSync(p, DEFAULT_PERSONALITY);
   }
 
+  // Empty text puts the original description back.
+  setPersonality(text) {
+    const words = String(text || '').replace(/\r\n/g, '\n').trim().slice(0, 6000);
+    fs.writeFileSync(path.join(this.root, 'personality.md'), (words || DEFAULT_PERSONALITY.trim()) + '\n');
+  }
+
   personality() {
     return fs.readFileSync(path.join(this.root, 'personality.md'), 'utf8');
   }
@@ -114,4 +120,4 @@ class Stash {
   }
 }
 
-module.exports = { Stash, slugify };
+module.exports = { Stash, slugify, DEFAULT_PERSONALITY };

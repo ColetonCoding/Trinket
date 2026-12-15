@@ -6,7 +6,11 @@
 <title>Trinket settings</title>
 <style>
   body { font: 14px/1.45 "Segoe UI", system-ui, sans-serif; margin: 0; padding: 20px 24px 28px; background: #f4f2ee; color: #23212b; }
-  h1 { font-size: 20px; margin: 0 0 14px; }
+  h1 { font-size: 20px; margin: 0; }
+  .head { display: flex; align-items: center; gap: 10px; margin: -6px 0 8px; }
+  .head img { width: 64px; height: 64px; object-fit: contain; image-rendering: pixelated; }
+  textarea.tall { height: 190px; }
+  button.small { padding: 4px 10px; font-size: 13px; margin-top: 6px; }
   label.field, legend { display: block; font-weight: 600; margin: 16px 0 4px; padding: 0; }
   fieldset { border: 0; padding: 0; margin: 0; }
   p.hint { margin: 0 0 6px; color: #5d5a68; font-size: 13px; }
@@ -26,7 +30,7 @@
 </style>
 </head>
 <body>
-  <h1>Trinket settings</h1>
+  <div class="head"><img src="../../assets/crow/interested.png" alt=""><h1>Trinket settings</h1></div>
 
   <label class="field" for="userName">Your name</label>
   <p class="hint">What Trinket calls you, and how he signs his notes.</p>
@@ -60,6 +64,13 @@
     <label class="field" for="apiKey">Trinket's key</label>
     <p class="hint">An Anthropic API key from console.anthropic.com. It lets him think. Only the nest needs it.</p>
     <input id="apiKey" type="password" autocomplete="off" spellcheck="false">
+  </div>
+
+  <div id="personalityPart">
+    <label class="field" for="personality">Who Trinket is</label>
+    <p class="hint">His character, in plain words: how he talks, what he likes, his quirks. Paste a character profile here or write your own. He reads this every time he speaks.</p>
+    <textarea id="personality" class="tall"></textarea>
+    <button id="resetPersonality" class="plain small" type="button">Put back the original</button>
   </div>
 
   <label class="field" for="ignore">Programs he should never know about</label>
