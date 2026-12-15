@@ -77,8 +77,9 @@ test('calling him over: he finishes his conversation, then flies', async (t) => 
   sam.handle.dismiss();
   await until(() => riley.here());
   assert.equal(sam.here(), false);
-  assert.deepEqual(sam.last('away'), { type: 'away', on: true });
-  assert.deepEqual(riley.last('away'), { type: 'away', on: false });
+  // Each side is told who he is flying to or from, so he can leave in their direction.
+  assert.deepEqual(sam.last('away'), { type: 'away', on: true, toward: 'Riley' });
+  assert.deepEqual(riley.last('away'), { type: 'away', on: false, from: 'Sam' });
   assert.equal(sam.last('where').at, 'Riley');
   await until(() => riley.last('speak')); // he greets whoever called him
 });

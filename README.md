@@ -90,3 +90,13 @@ Plain text you can open and edit, on the nest computer under `%APPDATA%\Trinket\
 - Every push to `main` builds a new installer and replaces the "latest build" release.
 
 To run from source: `npm install`, then `npm start`. Tests: `npm test`.
+
+## Updates
+
+Trinket updates himself. Each computer checks the Releases page shortly after starting and
+every few hours after that, downloads a newer version quietly, and installs it the next time
+the computer has been idle for five minutes (or right away if you choose
+**Restart Trinket to update** in his tray menu). The tray menu shows which version is running.
+
+This only works while the repository is **public**, because each computer fetches the update
+without signing in to GitHub.

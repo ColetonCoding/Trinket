@@ -49,33 +49,32 @@ function talk(words) {
 const action = $('action');
 const ACTIONS = ['fly1', 'fly2', 'fly3', 'fly4', 'mail-fly1', 'mail-fly2', 'mail-fly3', 'mail-fly4', 'crouch', 'jump', 'ride', 'stand-mail'];
 for (const name of ACTIONS) new Image().src = `../../assets/crow/${name}.png`;
-const FLIGHT_MS = 900; // matches the CSS transition on #crow
 const FLAP_MS = 90;
 let flapTimer = null;
-let flightTimer = null;
 let arriving = false; // he is in the air on his way in
 let waiting = []; // things to show once he has landed
 let hasLetter = false; // there is a note in his beak
 
 // Show one action frame instead of his standing face, or go back to the face with null.
-function setAction(name, reverse) {
+// `facing` ('left' or 'right') overrides the way he normally faces.
+function setAction(name, facing) {
   clearInterval(flapTimer);
+  action.classList.remove('face-left', 'face-right');
   if (!name) {
     action.hidden = true;
     pose.hidden = false;
     return;
   }
   action.src = `../../assets/crow/${name}.png`;
-  action.classList.toggle('reverse', !!reverse);
+  if (facing) action.classList.add(`face-${facing}`);
   action.hidden = false;
   pose.hidden = true;
 }
 
-// Flap through the four flight frames. `reverse` faces him the way he is leaving.
-function flap(reverse) {
-  const prefix = hasLetter ? 'mail-fly' : 'fly';
+// Flap through the four flight frames.
+function flap(facing) {
   let frame = 0;
-  setAction(`${prefix}1`, reverse);
+  setAction(`${hasLetter ? 'mail-fly' : 'fly'}1`, facing);
   flapTimer = setInterval(() => {
     frame = (frame + 1) % 4;
     action.src = `../../assets/crow/${hasLetter ? 'mail-fly' : 'fly'}${frame + 1}.png`;
@@ -86,42 +85,59 @@ function rest() {
   setAction(hasLetter ? 'stand-mail' : null);
 }
 
-function flyOff() {
-  clearTimeout(flightTimer);
-  arriving = false;
-  waiting = [];
-  const go = () => {
-    crow.classList.add('flying', 'away');
-    flap(true);
-    flightTimer = setTimeout(() => {
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let wantHere = false; // where the nest says he should be
+let wantName = null; // who he is flying to or from
+let inFlight = false;
+let notices = []; // remarks that arrived mid-flight, shown once his window is back in place
+
+// Make what is on screen match where the nest says he is, one flight at a time.
+async function settle() {
+  if (inFlight) return;
+  const isHere = !crow.classList.contains('away');
+  if (wantHere === isHere) return;
+  inFlight = true;
+  try {
+    if (wantHere) {
+      arriving = true;
+      const plan = await window.trinket.flyPrepare('in', wantName);
+      crow.classList.add('flying');
+      crow.classList.remove('away');
+      flap(plan.right ? 'right' : 'left');
+      await window.trinket.flyGo();
+      crow.classList.remove('flying');
+      arriving = false;
+      rest();
+      setPose('interested');
+      hop();
+      const queue = waiting;
+      waiting = [];
+      for (const event of queue) show(event);
+    } else {
+      waiting = [];
+      // With a note in his beak he stands a moment so you can see he has it.
+      if (hasLetter) {
+        setAction('stand-mail');
+        await pause(550);
+      }
+      const plan = await window.trinket.flyPrepare('out', wantName);
+      crow.classList.add('flying');
+      flap(plan.right ? 'right' : 'left');
+      await window.trinket.flyGo();
+      crow.classList.add('away');
       crow.classList.remove('flying');
       hasLetter = false;
       setAction(null);
-    }, FLIGHT_MS);
-  };
-  // With a note in his beak he stands a moment so you can see he has it.
-  if (hasLetter) {
-    setAction('stand-mail');
-    flightTimer = setTimeout(go, 550);
-  } else go();
-}
-
-function flyIn() {
-  clearTimeout(flightTimer);
-  arriving = true;
-  crow.classList.add('flying');
-  crow.classList.remove('away', 'instant');
-  flap(false);
-  flightTimer = setTimeout(() => {
+      window.trinket.flyEnd();
+    }
+  } finally {
+    inFlight = false;
     arriving = false;
-    crow.classList.remove('flying');
-    rest();
-    setPose('interested');
-    hop();
-    const queue = waiting;
-    waiting = [];
-    for (const event of queue) show(event);
-  }, FLIGHT_MS);
+  }
+  const held = notices;
+  notices = [];
+  for (const event of held) show(event);
+  settle(); // he may have been called back, or sent off again, in the meantime
 }
 
 function hop() {
@@ -232,7 +248,10 @@ function show(event) {
     if (!arriving && !crow.classList.contains('away') && !carried) rest();
     return;
   }
-  if (event.type === 'notice') return showChip(event.text, 7000);
+  if (event.type === 'notice') {
+    if (inFlight && !arriving) return notices.push(event); // his window is off across the screen
+    return showChip(event.text, 7000);
+  }
   if (event.type === 'compose') return openComposer();
   if (event.type === 'stashed') {
     showChip('Tucked away: ' + event.names.join(', '), 6000);
@@ -244,12 +263,14 @@ function show(event) {
       if (carried) putDown();
       if (view !== 'none') hideBubble();
       openLetter = null;
-      if (!crow.classList.contains('away')) flyOff();
+      wantHere = false;
+      wantName = event.toward || null;
     } else {
-      hasLetter = false;
       refreshPeople();
-      if (crow.classList.contains('away')) flyIn();
+      wantHere = true;
+      wantName = event.from || null;
     }
+    settle();
     return;
   }
   if (arriving && ['note', 'speak', 'thinking', 'hide'].includes(event.type)) {
@@ -321,7 +342,7 @@ let jumping = false;
 
 // He crouches, jumps, and lands on the pointer.
 function pickUp() {
-  if (view !== 'none' || crow.classList.contains('away') || arriving || hasLetter || jumping) return;
+  if (view !== 'none' || crow.classList.contains('away') || inFlight || hasLetter || jumping) return;
   jumping = true;
   setAction('crouch');
   setTimeout(() => {
@@ -333,7 +354,7 @@ function pickUp() {
     crow.classList.remove('leap');
     if (!jumping) return;
     jumping = false;
-    if (view !== 'none' || crow.classList.contains('away')) return setAction(null);
+    if (view !== 'none' || crow.classList.contains('away') || inFlight) return inFlight ? undefined : setAction(null);
     carried = true;
     setCapture(true);
     crow.classList.add('carried');
@@ -394,7 +415,8 @@ input.addEventListener('keydown', (e) => {
 });
 
 window.trinket.ready().then((state) => {
-  if (state.away) crow.classList.add('instant', 'away');
+  if (state.away) crow.classList.add('away');
+  else wantHere = true;
   document.body.classList.toggle('flip', !!state.flip);
   setPose('interested');
   refreshPeople();

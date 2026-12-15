@@ -19,7 +19,7 @@ const { EventEmitter } = require('events');
 const MINUTE = 60 * 1000;
 
 const DEFAULTS = {
-  flightMs: 1300, // time in the air between two computers
+  flightMs: 2600, // time in the air between two computers (long enough to fly off one screen first)
   minStayMs: 6 * MINUTE, // he stays at least this long before wandering on
   maxStayMs: 15 * MINUTE,
   activeMs: 3 * MINUTE, // someone counts as "at their computer" if seen this recently
@@ -327,7 +327,9 @@ class Nest extends EventEmitter {
     this.flying = true;
     this.brain.leave();
     this.location = null;
-    if (from) this._sendTo(from, { type: 'away', on: true });
+    const fromName = from && this.devices.get(from) ? this.devices.get(from).name : null;
+    const toName = id && this.devices.get(id) ? this.devices.get(id).name : null;
+    if (from) this._sendTo(from, { type: 'away', on: true, toward: toName });
     this._tellEveryone();
     this._flight = setTimeout(() => {
       this.flying = false;
@@ -337,7 +339,7 @@ class Nest extends EventEmitter {
         const stay = this.o.minStayMs + this.random() * (this.o.maxStayMs - this.o.minStayMs);
         this.stayUntil = this.now() + stay * (0.6 + 0.6 * Math.min(1, this.fondness(id))); // longer with favourites
         this.brain.arrive({ name: device.name, focus: device.focus });
-        this._sendTo(id, { type: 'away', on: false });
+        this._sendTo(id, { type: 'away', on: false, from: fromName });
         this._tellEveryone();
         if (onLanding) onLanding();
       } else {

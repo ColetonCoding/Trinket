@@ -19,6 +19,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # Every build gets a higher version number, so installed copies can tell it is newer.
+      - run: npm version 0.4.${{ github.run_number }} --no-git-tag-version
       - run: npm run dist
       - name: Publish the installer on the Releases page
         shell: bash
@@ -26,7 +28,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --cleanup-tag --yes || true
-          gh release create latest dist/Trinket-Setup.exe \
+          gh release create latest dist/Trinket-Setup.exe dist/Trinket-Setup.exe.blockmap dist/latest.yml \
             --target "$GITHUB_SHA" \
             --title "Trinket (latest build)" \
             --notes "Download Trinket-Setup.exe below and run it. Windows will warn that it does not recognise the app: choose More info, then Run anyway."

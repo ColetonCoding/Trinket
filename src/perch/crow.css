@@ -3,8 +3,7 @@ body { font: 15px/1.4 "Segoe UI", system-ui, sans-serif; color: #23212b; }
 #stage { position: absolute; inset: 0; }
 
 /* ---- the crow ---- */
-#crow { position: absolute; right: 28px; bottom: 0; width: 118px; height: 150px; cursor: pointer;
-  transition: transform .9s ease-out, opacity .2s; }
+#crow { position: absolute; right: 28px; bottom: 0; width: 118px; height: 150px; cursor: pointer; }
 #crow::before { content: ""; position: absolute; left: 22px; right: 14px; bottom: 0; height: 7px; border-radius: 50%; background: rgba(0,0,0,.25); transition: opacity .2s; }
 #bird { position: absolute; inset: 0; animation: bob 3.2s ease-in-out infinite; }
 /* The art faces right; he normally sits on the right and looks in, so it is mirrored. */
@@ -13,14 +12,15 @@ body { font: 15px/1.4 "Segoe UI", system-ui, sans-serif; color: #23212b; }
 /* Action frames (flying, jumping, riding, holding mail) are drawn on a larger square
    canvas; this lines their feet up with his standing feet. */
 #action { position: absolute; left: -56px; top: -51px; width: 219px; height: 219px; max-width: none; transform: scaleX(-1); pointer-events: none; }
-#action.reverse { transform: none; }
+#action.face-right { transform: none; }
+#action.face-left { transform: scaleX(-1); }
 
 #crow.hop #bird { animation: hop .45s ease-out 2; }
 #crow.leap #bird { animation: leap .48s ease-out 1; }
 #crow.flying #bird { animation: none; }
 #crow.flying::before, #crow.away::before, #crow.carried::before, #crow.leap::before { opacity: 0; }
-#crow.away { transform: translate(190px, -470px); opacity: 0; pointer-events: none; transition: transform .9s ease-in, opacity .25s linear .65s; }
-#crow.instant { transition: none; }
+/* When he is elsewhere he is simply not drawn; flights are done by moving his whole window. */
+#crow.away { visibility: hidden; pointer-events: none; }
 #crow.carried { cursor: grabbing; }
 #crow.carried #bird { animation: sway .9s ease-in-out infinite; transform-origin: 50% 100%; }
 
@@ -33,8 +33,8 @@ body { font: 15px/1.4 "Segoe UI", system-ui, sans-serif; color: #23212b; }
 body.flip #crow { right: auto; left: 28px; }
 body.flip #pose { transform: none; }
 body.flip #action { left: -45px; transform: none; }
-body.flip #action.reverse { transform: scaleX(-1); }
-body.flip #crow.away { transform: translate(-190px, -470px); }
+body.flip #action.face-right { transform: none; }
+body.flip #action.face-left { transform: scaleX(-1); }
 body.flip #bubble { right: auto; left: 26px; }
 body.flip #bubble::after { right: auto; left: 94px; }
 body.flip #chip { right: auto; left: 30px; }

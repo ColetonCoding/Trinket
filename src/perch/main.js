@@ -40,6 +40,8 @@ const CROW_FLIPPED_X = WIDTH - CROW_X;
 const FEET = 4; // while he rides the pointer, its tip is this far above the bottom of his feet
 let spot = null; // { x, y, flip }: where he was last put down, or null for his usual corner
 let carrying = null; // the timer that makes him follow the mouse
+let flight = null; // a flight across the screen that is planned or under way
+let updateReady = ''; // version of an update that has been downloaded and is waiting
 
 const configFile = () => path.join(app.getPath('userData'), 'config.json');
 const nestDir = () => path.join(app.getPath('userData'), 'nest');
@@ -109,8 +111,7 @@ function send(event) {
 
 // Where he was last put down; otherwise the bottom-right corner of the main screen,
 // standing on top of the taskbar.
-function place() {
-  if (!overlay || overlay.isDestroyed() || carrying) return;
+function homeBounds() {
   let flip = false;
   let x;
   let y;
@@ -124,16 +125,112 @@ function place() {
     x = area.x + area.width - WIDTH - 8;
     y = area.y + area.height - HEIGHT;
   }
-  overlay.setBounds({ x, y, width: WIDTH, height: HEIGHT });
-  overlay.setAlwaysOnTop(true, 'screen-saver');
-  send({ type: 'flip', on: !!flip });
+  return { x, y, flip: !!flip };
 }
+
+function place() {
+  if (!overlay || overlay.isDestroyed() || carrying || flight) return;
+  const home = homeBounds();
+  overlay.setBounds({ x: home.x, y: home.y, width: WIDTH, height: HEIGHT });
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  send({ type: 'flip', on: home.flip });
+}
+
+// ---- flying across the screen ----
+// His window is moved along an arc between his spot and a point just off the screen.
+// Each other person has a fixed side, so he always leaves toward (and returns from)
+// the same direction for them.
+function planFlight(kind, name) {
+  const home = homeBounds();
+  const here = screen.getDisplayMatching({ x: home.x, y: home.y, width: WIDTH, height: HEIGHT }).bounds;
+  const all = screen.getAllDisplays().map((d) => d.bounds);
+  const leftEdge = Math.min(...all.map((b) => b.x));
+  const rightEdge = Math.max(...all.map((b) => b.x + b.width));
+  let far;
+  if (name) {
+    const sum = [...String(name)].reduce((n, ch) => n + ch.codePointAt(0), 0);
+    const right = sum % 2 === 1;
+    far = { x: right ? rightEdge + 20 : leftEdge - WIDTH - 20, y: here.y + Math.round(here.height * 0.3) - HEIGHT };
+  } else {
+    // To or from his nest: straight up and away.
+    far = { x: home.x + (home.flip ? -260 : 260), y: here.y - HEIGHT - 20 };
+  }
+  const from = kind === 'out' ? home : far;
+  const to = kind === 'out' ? far : home;
+  const distance = Math.hypot(to.x - from.x, to.y - from.y);
+  flight = {
+    kind,
+    from,
+    to,
+    lift: { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - 170 }, // the top of the arc
+    ms: Math.max(1200, Math.min(2200, distance / 1.1)),
+    timer: null,
+  };
+  if (kind === 'in') overlay.setBounds({ x: far.x, y: far.y, width: WIDTH, height: HEIGHT });
+  return { right: to.x > from.x };
+}
+
+function fly() {
+  return new Promise((resolve) => {
+    const f = flight;
+    if (!f || !overlay || overlay.isDestroyed()) return resolve();
+    const start = Date.now();
+    f.timer = setInterval(() => {
+      const t = Math.min(1, (Date.now() - start) / f.ms);
+      const e = f.kind === 'out' ? t * t : 1 - (1 - t) * (1 - t); // speed up leaving, slow down landing
+      const x = (1 - e) * (1 - e) * f.from.x + 2 * (1 - e) * e * f.lift.x + e * e * f.to.x;
+      const y = (1 - e) * (1 - e) * f.from.y + 2 * (1 - e) * e * f.lift.y + e * e * f.to.y;
+      if (!overlay.isDestroyed()) overlay.setBounds({ x: Math.round(x), y: Math.round(y), width: WIDTH, height: HEIGHT });
+      if (t < 1) return;
+      clearInterval(f.timer);
+      if (f.kind === 'in') endFlight();
+      else setTimeout(() => flight === f && endFlight(), 800); // in case the page never reports back
+      resolve();
+    }, 16);
+  });
+}
+
+function endFlight() {
+  if (flight) clearInterval(flight.timer);
+  flight = null;
+  place();
+}
+
+// ---- automatic updates ----
+// New installers are published on the project's Releases page. He checks there, downloads
+// quietly, and restarts into the new version when nobody has touched the computer for a while.
+function watchForUpdates() {
+  if (!app.isPackaged) return;
+  let autoUpdater;
+  try {
+    ({ autoUpdater } = require('electron-updater'));
+  } catch {
+    return;
+  }
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('error', (e) => console.error('update check:', e && e.message));
+  autoUpdater.on('update-downloaded', (info) => {
+    updateReady = info.version;
+    refreshTray();
+    const quiet = setInterval(() => {
+      if (powerMonitor.getSystemIdleTime() < 300 || carrying) return;
+      clearInterval(quiet);
+      autoUpdater.quitAndInstall(true, true);
+    }, 60000);
+  });
+  installUpdateNow = () => autoUpdater.quitAndInstall(true, true);
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  setTimeout(check, 15000);
+  setInterval(check, 3 * 60 * 60 * 1000);
+}
+let installUpdateNow = () => {};
 
 // He hops onto the mouse pointer and rides it until he is put down with a click.
 function carry(on) {
   if (!overlay || overlay.isDestroyed()) return;
   if (on) {
-    if (carrying) return;
+    if (carrying || flight) return;
     const flipped = !!(spot && spot.flip);
     carrying = setInterval(() => {
       const p = screen.getCursorScreenPoint();
@@ -246,10 +343,12 @@ function refreshTray() {
     }
   }
   if (spot) items.push({ label: 'Put Trinket back in his corner', click: backToCorner });
+  if (updateReady) items.push({ label: `Restart Trinket to update to version ${updateReady}`, click: () => installUpdateNow() });
   items.push({ type: 'separator' });
   if (config.mode !== 'perch') items.push({ label: "Open Trinket's stash", click: () => shell.openPath(path.join(nestDir(), 'stash')) });
   items.push({ label: 'Settings', click: openSettings });
   items.push({ type: 'separator' });
+  items.push({ label: `Trinket version ${app.getVersion()}`, enabled: false });
   items.push({ label: 'Quit', click: () => app.quit() });
   tray.setContextMenu(Menu.buildFromTemplate(items));
 }
@@ -310,6 +409,9 @@ function start() {
     if (overlay && !overlay.isDestroyed()) overlay.setIgnoreMouseEvents(!on, { forward: true });
   });
   ipcMain.on('carry', (_e, on) => carry(!!on));
+  ipcMain.handle('fly:prepare', (_e, plan) => planFlight(plan && plan.kind === 'in' ? 'in' : 'out', plan && plan.name));
+  ipcMain.handle('fly:go', () => fly());
+  ipcMain.on('fly:end', endFlight);
   ipcMain.on('compose', (_e, on) => link.compose(!!on));
   ipcMain.on('note', (_e, note) => link.note({ to: String(note.to), text: String(note.text).slice(0, 500) }));
   ipcMain.on('noteRead', (_e, id) => link.noteRead(String(id)));
@@ -384,6 +486,7 @@ function start() {
     setTimeout(() => report({ exe: fake, title: fake, desc: '' }), 1000);
     setInterval(() => link.active(), 2000);
   }
+  watchForUpdates();
   const needsKey = config.mode !== 'perch' && !brain.llm;
   const needsNest = config.mode === 'perch' && !config.nestAddress;
   if (needsKey || needsNest) openSettings();

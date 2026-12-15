@@ -1,7 +1,7 @@
 {
   "name": "trinket",
   "productName": "Trinket",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "description": "Trinket the crow, a curious desktop companion",
   "author": "ColetonCoding",
   "license": "UNLICENSED",
@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",
+    "electron-updater": "^6.8.11",
     "ws": "^8.23.2"
   },
   "devDependencies": {
@@ -38,6 +39,12 @@
       "oneClick": true,
       "perMachine": false,
       "artifactName": "Trinket-Setup.exe"
-    }
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://github.com/ColetonCoding/Trinket/releases/latest/download"
+      }
+    ]
   }
 }
