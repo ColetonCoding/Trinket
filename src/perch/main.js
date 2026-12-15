@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { Stash, DEFAULT_PERSONALITY } = require('../brain/stash');
+const { Stash } = require('../brain/stash');
 const { Brain } = require('../brain/brain');
 const { createLlm } = require('../brain/llm');
 const { Nest } = require('../nest/nest');
@@ -401,9 +401,6 @@ function start() {
       addresses: localAddresses(),
       port: DEFAULT_PORT,
       serverError: status.serverError,
-      personality: nest ? nest.stash.personality().trim() : '',
-      defaultPersonality: DEFAULT_PERSONALITY.trim(),
-      hasNest: !!nest,
     };
   });
   ipcMain.handle('settings:save', (_e, values) => {
@@ -419,7 +416,6 @@ function start() {
     const password = String(values.flockPassword || '').trim();
     if (password) c.flockPassword = seal(password);
     saveConfig(c);
-    if (nest && typeof values.personality === 'string') nest.stash.setPersonality(values.personality);
 
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: c.autoStart });
     if (before !== JSON.stringify([c.mode, c.nestAddress, c.flockPassword])) {

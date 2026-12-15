@@ -9,7 +9,6 @@ function showParts() {
   $('passwordPart').hidden = m === 'solo';
   $('keyPart').hidden = m === 'perch';
   $('stash').hidden = m === 'perch';
-  $('personalityPart').hidden = m === 'perch' || !(current && current.hasNest);
   $('passwordHint').textContent = m === 'nest'
     ? 'Make one up. Everyone who connects must type the same password.'
     : 'The password chosen on the nest computer.';
@@ -43,7 +42,6 @@ async function load() {
   $('nestAddress').value = current.nestAddress;
   $('ignore').value = current.ignore;
   $('autoStart').checked = current.autoStart;
-  $('personality').value = current.personality;
   $('apiKey').placeholder = current.hasKey ? 'A key is saved. Type a new one to replace it.' : 'sk-ant-...';
   showParts();
 }
@@ -72,7 +70,6 @@ $('save').addEventListener('click', async () => {
     nestAddress: $('nestAddress').value,
     ignore: $('ignore').value,
     autoStart: $('autoStart').checked,
-    ...(current.hasNest && m !== 'perch' ? { personality: $('personality').value } : {}),
   });
   $('apiKey').value = '';
   $('flockPassword').value = '';
@@ -82,10 +79,6 @@ $('save').addEventListener('click', async () => {
   }
   status.textContent = m !== 'perch' && !result.hasKey ? 'Saved, but he still needs a key.' : 'Saved.';
   load();
-});
-
-$('resetPersonality').addEventListener('click', () => {
-  $('personality').value = current.defaultPersonality;
 });
 
 $('stash').addEventListener('click', () => window.settings.openStash());

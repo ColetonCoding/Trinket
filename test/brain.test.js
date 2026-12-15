@@ -147,14 +147,3 @@ test('an unanswered question goes away by itself; typing keeps him waiting', asy
   assert.equal(t.events.at(-1)[0], 'speak');
   await until(() => t.events.at(-1)[0] === 'hide');
 });
-
-test('his personality can be rewritten, is used when he speaks, and can be put back', async () => {
-  const t = setup();
-  t.stash.setPersonality('Trinket is a grumpy old sea-crow who calls everyone "matey".');
-  t.brain.focusChanged(tarkov);
-  await until(() => t.calls.say.length === 1);
-  assert.match(t.calls.say[0].system, /grumpy old sea-crow/);
-  assert.match(t.calls.say[0].system, /only what a crow would know/i); // what he may know is not up for rewriting
-  t.stash.setPersonality('   ');
-  assert.match(t.stash.personality(), /small, clever crow/);
-});

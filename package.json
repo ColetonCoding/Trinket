@@ -38,7 +38,7 @@
       "oneClick": true,
       "perMachine": false,
       "artifactName": "Trinket-Setup.exe",
-      "createDesktopShortcut": false,
+      "createDesktopShortcut": true,
       "shortcutName": "Trinket",
       "uninstallDisplayName": "Trinket",
       "deleteAppDataOnUninstall": false

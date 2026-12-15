@@ -91,14 +91,6 @@ Plain text you can open and edit, on the nest computer under `%APPDATA%\Trinket\
 
 To run from source: `npm install`, then `npm start`. Tests: `npm test`.
 
-## His personality
-
-On the nest computer, open Settings and write (or paste) who Trinket is under
-**Who Trinket is**: how he talks, what he likes, his quirks. He reads it every time he
-speaks, so changes take effect straight away. **Put back the original** restores the
-description he came with. This changes his character, not what he knows: he still only
-knows what a crow would know plus what he has been taught.
-
 ## Sending him away
 
 Type **go away** (or "shoo", "leave me alone for an hour"...) in his bubble and he says goodbye and
