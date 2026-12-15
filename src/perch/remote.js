@@ -75,6 +75,7 @@ function connectToNest({ address, password, id, name, onEvent }) {
     active: () => send({ type: 'active' }),
     rename: (newName) => send({ type: 'rename', name: newName }),
     say: (text) => send({ type: 'say', text }),
+    typing: () => send({ type: 'typing' }),
     dismiss: () => send({ type: 'dismiss' }),
     poke: () => send({ type: 'poke' }),
     shoo: (minutes) => send({ type: 'shoo', minutes }),

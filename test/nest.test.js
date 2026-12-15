@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { Stash } = require('../src/brain/stash');
 const { Brain } = require('../src/brain/brain');
-const { Nest } = require('../src/nest/nest');
+const { Nest, sentAway } = require('../src/nest/nest');
 const { serveNest } = require('../src/nest/server');
 const { connectToNest } = require('../src/perch/remote');
 
@@ -28,7 +28,7 @@ function setup() {
   };
   let clock = 1_000_000_000;
   const brain = new Brain({ stash, llm, options: { settleMs: 5, now: () => clock, random: () => 0 } });
-  const nest = new Nest({ brain, stash, options: { flightMs: 20, tickMs: 1e9, minStayMs: 60000, maxStayMs: 60000, now: () => clock, random: () => 0 } });
+  const nest = new Nest({ brain, stash, options: { flightMs: 20, goodbyeMs: 20, tickMs: 1e9, minStayMs: 60000, maxStayMs: 60000, now: () => clock, random: () => 0 } });
   const join = (id, name) => {
     const events = [];
     const handle = nest.join({ id, name, send: (e) => events.push(e) });
@@ -241,4 +241,29 @@ test('favourites: answering him raises fondness, ignoring him lowers it', async 
     sam.handle.dismiss();
   }
   assert.ok(s.nest.fondness('a') < liked);
+});
+
+test('telling him to go away in words: he says goodbye, flies off, and stays away', async (t) => {
+  const s = setup();
+  t.after(() => s.nest.stop());
+  const sam = s.join('a', 'Sam');
+  await until(() => sam.here());
+  sam.handle.poke();
+  await until(() => sam.last('speak'));
+  sam.handle.say('go away for an hour');
+  await until(() => sam.last('speak').noReply);
+  assert.equal(s.said.length, 0); // his goodbye is his own; no thinking needed
+  await until(() => sam.last('away') && sam.last('away').on === true);
+  await until(() => !sam.here());
+  assert.ok(sam.last('where').shooUntil > 0);
+  assert.match(sam.last('notice').text, /stay away for 1 hour/);
+});
+
+test('which words send him away, and for how long', () => {
+  assert.equal(sentAway('go away'), 30);
+  assert.equal(sentAway('Shoo!'), 30);
+  assert.equal(sentAway('leave me alone for 2 hours'), 120);
+  assert.equal(sentAway('go away for 45 minutes'), 45);
+  assert.equal(sentAway('It is a game where you escape with loot'), 0);
+  assert.equal(sentAway('In this game you leave the map before the timer ends, otherwise you lose everything'), 0);
 });

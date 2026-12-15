@@ -379,7 +379,7 @@ function connect(config) {
     return;
   }
   const stash = new Stash(nestDir());
-  brain = new Brain({ stash, llm: makeLlm(config), options: FAKE ? { settleMs: 1500 } : {} });
+  brain = new Brain({ stash, llm: makeLlm(config), options: FAKE ? { settleMs: 1500, askIdleMs: Number(process.env.TRINKET_FAKE_IDLE) || 30000 } : {} });
   brain.on('problem', (d) => console.error('Trinket problem:', d.why, d.error && d.error.message));
   nest = new Nest({ brain, stash });
   if (config.mode === 'nest') {
@@ -403,6 +403,7 @@ function start() {
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: config.autoStart !== false });
 
   ipcMain.on('say', (_e, text) => link.say(String(text).slice(0, 500)));
+  ipcMain.on('typing', () => link.typing());
   ipcMain.on('dismiss', () => link.dismiss());
   ipcMain.on('poke', () => link.poke());
   ipcMain.on('capture', (_e, on) => {

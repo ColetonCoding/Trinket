@@ -22,6 +22,7 @@ const DEFAULTS = {
   reaskMs: 24 * 60 * MINUTE, // wait this long before asking about an ignored question again
   maxShrugs: 2, // unanswered questions about a program before he gives up on it
   idleEndMs: 90 * 1000, // conversation ends after this much silence
+  askIdleMs: 30 * 1000, // ...or this much, when nobody has answered him at all
 };
 
 // Windows plumbing he should never be curious about.
@@ -218,7 +219,24 @@ class Brain extends EventEmitter {
 
   _armIdle() {
     clearTimeout(this._idle);
-    this._idle = setTimeout(() => this._end(), this.o.idleEndMs);
+    const c = this.convo;
+    this._idle = setTimeout(() => this._end(), c && c.userTurns === 0 ? this.o.askIdleMs : this.o.idleEndMs);
+  }
+
+  // Someone is writing to him: do not put the bubble away under their fingers.
+  stillTyping() {
+    if (this.convo && !this.busy) this._armIdle();
+  }
+
+  // He was told to go away. Say one last line; what he was taught so far is still filed.
+  sendOff(line) {
+    clearTimeout(this._idle);
+    const c = this.convo;
+    this.convo = null;
+    this.emit('speak', { text: line, noReply: true });
+    if (!c) return;
+    this.emit('ended', { kind: 'chat', answered: c.userTurns > 0 });
+    if (c.userTurns > 0) this.filing = this.filing.then(() => this._file(c)).catch((error) => this.emit('problem', { why: 'filing', error }));
   }
 
   _end() {

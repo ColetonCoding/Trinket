@@ -414,6 +414,14 @@ input.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') $('close').click();
 });
 
+// While someone is writing, he keeps waiting instead of putting the bubble away.
+let lastTyping = 0;
+input.addEventListener('input', () => {
+  if (Date.now() - lastTyping < 3000) return;
+  lastTyping = Date.now();
+  window.trinket.typing();
+});
+
 window.trinket.ready().then((state) => {
   if (state.away) crow.classList.add('away');
   else wantHere = true;

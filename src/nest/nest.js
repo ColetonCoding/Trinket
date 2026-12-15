@@ -19,6 +19,7 @@ const { EventEmitter } = require('events');
 const MINUTE = 60 * 1000;
 
 const DEFAULTS = {
+  goodbyeMs: 1800, // how long his parting words stay up before he takes off
   flightMs: 2600, // time in the air between two computers (long enough to fly off one screen first)
   minStayMs: 6 * MINUTE, // he stays at least this long before wandering on
   maxStayMs: 15 * MINUTE,
@@ -29,6 +30,24 @@ const DEFAULTS = {
   maxNotes: 50,
   tickMs: 20 * 1000,
 };
+
+const GOODBYES = ['Fine. I know when I am not wanted. Caw.', 'Off I go, then. Caw!', 'Hmph. I have other windowsills, you know.', 'All right, all right. I am going.'];
+
+// "go away", "shoo", "leave me alone for an hour"... Returns how many minutes to stay away,
+// or 0 when the words are not telling him to leave. Only short remarks count, so a long
+// explanation that happens to contain "go away" is still just conversation.
+function sentAway(text) {
+  const t = String(text || '').toLowerCase();
+  if (t.length > 60) return 0;
+  if (!/\b(go away|shoo|buzz off|leave me alone|get lost|fly away|fly off|go home|scram|get out|leave)\b/.test(t)) return 0;
+  const hours = t.match(/(\d+(?:\.\d+)?|an?|one|two|three|four)\s*(?:hours?|hrs?)\b/);
+  const mins = t.match(/(\d+)\s*(?:minutes?|mins?)\b/);
+  const words = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4 };
+  let minutes = 30;
+  if (hours) minutes = Math.round((words[hours[1]] || Number(hours[1])) * 60);
+  else if (mins) minutes = Number(mins[1]);
+  return Math.max(5, Math.min(24 * 60, minutes));
+}
 
 class Nest extends EventEmitter {
   constructor({ brain, stash, options = {} }) {
@@ -102,8 +121,12 @@ class Nest extends EventEmitter {
         this._tellEveryone();
       },
       say: (text) => {
-        if (mine() && this.location === id) this.brain.userSaid(text);
+        if (!mine() || this.location !== id) return;
+        const minutes = sentAway(text);
+        if (minutes && !this.brain.busy) return this._sendAway(id, minutes);
+        this.brain.userSaid(text);
       },
+      typing: () => mine() && this.location === id && this.brain.stillTyping(),
       dismiss: () => {
         if (mine() && this.location === id) this.brain.dismiss();
       },
@@ -266,6 +289,17 @@ class Nest extends EventEmitter {
     this._flyTo(id, () => this.brain.poke());
   }
 
+  // Told to go away in words: he says goodbye, then leaves like a tray-menu shoo.
+  _sendAway(id, minutes) {
+    this.brain.sendOff(GOODBYES[Math.floor(this.random() * GOODBYES.length)]);
+    setTimeout(() => {
+      if (this.location !== id) return;
+      this.shoo(id, minutes);
+      const length = minutes % 60 === 0 ? `${minutes / 60} hour${minutes === 60 ? '' : 's'}` : `${minutes} minutes`;
+      this._sendTo(id, { type: 'notice', text: `Trinket will stay away for ${length}. Right-click his icon near the clock to call him back.` });
+    }, this.o.goodbyeMs);
+  }
+
   shoo(id, minutes) {
     this._setShoo(id, minutes > 0 ? this.now() + minutes * MINUTE : 0);
     if (minutes > 0 && this.location === id) {
@@ -407,4 +441,4 @@ class Nest extends EventEmitter {
   }
 }
 
-module.exports = { Nest };
+module.exports = { Nest, sentAway };

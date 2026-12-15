@@ -47,6 +47,7 @@ function serveNest({ nest, password, port = DEFAULT_PORT, onError }) {
       if (m.type === 'focus') handle.focus({ exe: text(m.exe, 120), title: text(m.title, 300), desc: text(m.desc, 120) });
       else if (m.type === 'active') handle.active();
       else if (m.type === 'say') handle.say(text(m.text, 500));
+      else if (m.type === 'typing') handle.typing();
       else if (m.type === 'dismiss') handle.dismiss();
       else if (m.type === 'poke') handle.poke();
       else if (m.type === 'shoo') handle.shoo(Math.max(0, Math.min(24 * 60, Number(m.minutes) || 0)));

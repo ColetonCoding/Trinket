@@ -129,3 +129,16 @@ test('without a key he explains instead of failing', async () => {
   await t.brain.userSaid('hi');
   assert.match(t.events.at(-1)[1].text, /Settings/);
 });
+
+test('an unanswered question goes away by itself; typing keeps him waiting', async () => {
+  const t = setup({ askIdleMs: 80 });
+  t.brain.focusChanged(tarkov);
+  await wait(30);
+  assert.equal(t.events.at(-1)[0], 'speak');
+  await wait(50);
+  t.brain.stillTyping(); // someone is writing an answer: the wait starts over
+  await wait(50);
+  assert.equal(t.events.at(-1)[0], 'speak');
+  await wait(60);
+  assert.equal(t.events.at(-1)[0], 'hide');
+});

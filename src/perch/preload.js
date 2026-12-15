@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('trinket', {
   ready: () => ipcRenderer.invoke('ready'),
   people: () => ipcRenderer.invoke('people'),
   say: (text) => ipcRenderer.send('say', text),
+  typing: () => ipcRenderer.send('typing'),
   dismiss: () => ipcRenderer.send('dismiss'),
   poke: () => ipcRenderer.send('poke'),
   capture: (on) => ipcRenderer.send('capture', on),

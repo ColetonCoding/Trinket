@@ -91,6 +91,13 @@ Plain text you can open and edit, on the nest computer under `%APPDATA%\Trinket\
 
 To run from source: `npm install`, then `npm start`. Tests: `npm test`.
 
+## Sending him away
+
+Type **go away** (or "shoo", "leave me alone for an hour"...) in his bubble and he says goodbye and
+flies off, for 30 minutes unless you say how long. The tray menu has the same thing under
+**Keep Trinket away from this computer**. A question nobody answers puts itself away after
+half a minute.
+
 ## Updates
 
 Trinket updates himself. Each computer checks the Releases page shortly after starting and
