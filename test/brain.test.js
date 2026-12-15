@@ -1,0 +1,120 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { Stash } = require('../src/brain/stash');
+const { Brain } = require('../src/brain/brain');
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function setup(extra = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'trinket-'));
+  const stash = new Stash(root);
+  const calls = { say: [], file: [] };
+  const llm = {
+    async say(req) { calls.say.push(req); return `reply ${calls.say.length}`; },
+    async file(req) {
+      calls.file.push(req);
+      return { subjects: [{ slug: 'Escape From Tarkov!', name: 'Escape from Tarkov', summary: 'A hardcore extraction shooter.', facts: ['Sam says you have to escape with your loot.'], is_the_focused_program: true }] };
+    },
+  };
+  let clock = 1_000_000_000;
+  const brain = new Brain({ stash, llm, userName: 'Sam', options: { settleMs: 5, idleEndMs: 5000, now: () => clock, random: () => 0, ...extra } });
+  const events = [];
+  for (const e of ['thinking', 'speak', 'hide', 'stashed', 'away']) brain.on(e, (d) => events.push([e, d]));
+  return { root, stash, llm, calls, brain, events, tick: (ms) => { clock += ms; } };
+}
+
+const tarkov = { exe: 'EscapeFromTarkov', title: 'EscapeFromTarkov', desc: '' };
+
+test('asks about an unknown program, files the answer, and remembers it', async () => {
+  const t = setup();
+  t.brain.focusChanged(tarkov);
+  await wait(30);
+  assert.equal(t.calls.say.length, 1);
+  assert.match(t.calls.say[0].messages[0].content, /never seen before/);
+  assert.match(t.calls.say[0].messages[0].content, /EscapeFromTarkov/);
+  assert.deepEqual(t.events.at(-1), ['speak', { text: 'reply 1' }]);
+
+  await t.brain.userSaid('It is a game where you escape with loot');
+  assert.equal(t.calls.say.length, 2);
+  const roles = t.calls.say[1].messages.map((m) => m.role);
+  assert.deepEqual(roles, ['user', 'assistant', 'user']);
+
+  t.brain.dismiss();
+  await t.brain.filing;
+  assert.equal(t.calls.file.length, 1);
+  assert.match(t.calls.file[0].content, /Sam: It is a game/);
+  const notes = fs.readFileSync(path.join(t.root, 'stash', 'escape-from-tarkov', 'notes.md'), 'utf8');
+  assert.match(notes, /# Escape from Tarkov/);
+  assert.match(notes, /- Sam says you have to escape with your loot\./);
+  assert.equal(t.stash.findByApp('escapefromtarkov').slug, 'escape-from-tarkov');
+  assert.deepEqual(t.events.at(-1), ['stashed', { names: ['Escape from Tarkov'] }]);
+
+  // Coming back later: he knows it now, so he remarks using his notes instead of asking.
+  t.tick(3 * 60 * 60 * 1000);
+  t.brain.focusChanged({ exe: 'notepad', title: 'x' });
+  t.brain.focusChanged(tarkov);
+  await wait(30);
+  assert.equal(t.calls.say.length, 3);
+  assert.match(t.calls.say[2].messages[0].content, /already has notes/);
+  assert.match(t.calls.say[2].system, /Sam says you have to escape/);
+});
+
+test('stays quiet during cooldown, when shooed, for ignored and boring programs', async () => {
+  const t = setup();
+  t.brain.configure({ ignore: ['Chrome'] });
+  t.brain.focusChanged({ exe: 'chrome', title: 'Bank' });
+  t.brain.focusChanged({ exe: 'explorer', title: '' });
+  await wait(30);
+  assert.equal(t.calls.say.length, 0);
+
+  t.brain.shoo(60);
+  t.brain.focusChanged(tarkov);
+  await wait(30);
+  assert.equal(t.calls.say.length, 0);
+  assert.ok(t.brain.awayUntil() > 0);
+
+  t.brain.shoo(0);
+  t.brain.focusChanged(tarkov);
+  await wait(30);
+  assert.equal(t.calls.say.length, 1);
+  t.brain.dismiss();
+
+  // Just spoke: a different unknown program does not make him pop up again yet.
+  t.brain.focusChanged({ exe: 'blender', title: 'Blender' });
+  await wait(30);
+  assert.equal(t.calls.say.length, 1);
+});
+
+test('gives up on a program after being ignored twice', async () => {
+  const t = setup();
+  for (let i = 0; i < 4; i++) {
+    t.tick(25 * 60 * 60 * 1000);
+    t.brain.focusChanged(tarkov);
+    await wait(30);
+    t.brain.dismiss();
+  }
+  assert.equal(t.calls.say.length, 2);
+  assert.equal(t.calls.file.length, 0);
+});
+
+test('poke opens a chat without calling Claude until the person speaks', async () => {
+  const t = setup();
+  t.brain.poke();
+  assert.equal(t.calls.say.length, 0);
+  assert.equal(t.events.at(-1)[0], 'speak');
+  await t.brain.userSaid('hello');
+  assert.deepEqual(t.calls.say[0].messages.map((m) => m.role), ['user', 'assistant', 'user']);
+  t.brain.dismiss();
+  await t.brain.filing;
+});
+
+test('without a key he explains instead of failing', async () => {
+  const t = setup();
+  t.brain.configure({ llm: null });
+  t.brain.poke();
+  await t.brain.userSaid('hi');
+  assert.match(t.events.at(-1)[1].text, /Settings/);
+});

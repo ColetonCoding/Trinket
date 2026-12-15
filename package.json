@@ -1,0 +1,29 @@
+{
+  "name": "trinket",
+  "productName": "Trinket",
+  "version": "0.1.0",
+  "description": "Trinket the crow, a curious desktop companion",
+  "author": "ColetonCoding",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "src/perch/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.coletoncoding.trinket",
+    "productName": "Trinket",
+    "files": ["src/**/*", "assets/**/*", "package.json"],
+    "win": { "target": ["nsis"], "icon": "assets/icon.png" },
+    "nsis": { "oneClick": true, "perMachine": false, "artifactName": "Trinket-Setup.exe" }
+  }
+}

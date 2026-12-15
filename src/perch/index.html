@@ -1,0 +1,47 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<link rel="stylesheet" href="crow.css">
+</head>
+<body>
+  <div id="stage">
+    <div id="bubble" class="hit" hidden>
+      <button id="close" title="Send him off" aria-label="Close">&#215;</button>
+      <div id="text"></div>
+      <form id="reply">
+        <input id="input" type="text" maxlength="500" placeholder="Tell Trinket..." autocomplete="off" spellcheck="true">
+        <button id="send" type="submit" aria-label="Send">&#10148;</button>
+      </form>
+    </div>
+    <div id="chip" hidden></div>
+
+    <svg id="crow" class="hit" viewBox="0 0 140 130" role="img" aria-label="Trinket the crow">
+      <ellipse class="shadow" cx="76" cy="124" rx="34" ry="4"/>
+      <g id="bird">
+        <g class="legs">
+          <path d="M70 104 L68 122 M68 122 L60 124 M68 122 L74 125"/>
+          <path d="M86 104 L86 122 M86 122 L78 124 M86 122 L92 125"/>
+        </g>
+        <path class="tail" d="M104 78 L136 92 L132 99 L124 97 L126 104 L100 94 Z"/>
+        <ellipse class="body" cx="78" cy="82" rx="36" ry="27"/>
+        <path class="wing" d="M62 72 C82 62 106 70 118 90 C102 98 80 98 66 90 C60 84 59 77 62 72 Z"/>
+        <path class="feather" d="M74 80 C86 76 98 80 106 88 M72 87 C84 85 94 88 100 93"/>
+        <g id="head">
+          <circle class="body" cx="50" cy="52" r="22"/>
+          <path class="tuft" d="M52 31 L58 22 L59 32 L66 26 L63 36 Z"/>
+          <path class="beak" d="M31 46 L6 57 L32 62 Z"/>
+          <path class="beakline" d="M8 57 L31 55"/>
+          <g id="eye">
+            <circle class="white" cx="44" cy="48" r="6.5"/>
+            <circle class="pupil" cx="43" cy="48" r="3.4"/>
+            <circle class="glint" cx="41.8" cy="46.6" r="1.1"/>
+          </g>
+        </g>
+      </g>
+    </svg>
+  </div>
+  <script src="crow.js"></script>
+</body>
+</html>

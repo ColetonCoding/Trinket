@@ -1,0 +1,64 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; }
+body { font: 15px/1.4 "Segoe UI", system-ui, sans-serif; color: #23212b; }
+#stage { position: absolute; inset: 0; }
+
+/* ---- the crow ---- */
+#crow { position: absolute; right: 10px; bottom: 4px; width: 128px; height: 119px; cursor: pointer; overflow: visible;
+  transition: transform .7s cubic-bezier(.5,-0.3,.7,.4), opacity .6s; }
+#crow .shadow { fill: rgba(0,0,0,.22); }
+#crow .body { fill: #23212e; }
+#crow .wing { fill: #35314d; }
+#crow .feather { fill: none; stroke: #4c4770; stroke-width: 1.6; stroke-linecap: round; }
+#crow .tail { fill: #1a1823; }
+#crow .tuft { fill: #23212e; }
+#crow .beak { fill: #4a4856; }
+#crow .beakline { stroke: #23212e; stroke-width: 1.2; stroke-linecap: round; }
+#crow .legs path { fill: none; stroke: #6d6878; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+#crow .white { fill: #f6f4ee; }
+#crow .pupil { fill: #14131a; }
+#crow .glint { fill: #fff; }
+
+#bird { animation: bob 3.2s ease-in-out infinite; transform-origin: 78px 110px; }
+#head { transform-origin: 56px 70px; transition: transform .35s ease; }
+#eye { transform-origin: 44px 48px; animation: blink 5.5s infinite; }
+#crow:hover #head { transform: rotate(-8deg); }
+#crow.curious #head { transform: rotate(-14deg); }
+#crow.thinking #head { animation: ponder 1.2s ease-in-out infinite; }
+#crow.hop #bird { animation: hop .45s ease-out 2; }
+#crow.away { transform: translate(180px, -460px) rotate(-18deg); opacity: 0; pointer-events: none; }
+
+@keyframes bob { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-2px) } }
+@keyframes blink { 0%, 93%, 100% { transform: scaleY(1) } 96% { transform: scaleY(.08) } }
+@keyframes hop { 0%, 100% { transform: translateY(0) } 45% { transform: translateY(-14px) } }
+@keyframes ponder { 0%, 100% { transform: rotate(-10deg) } 50% { transform: rotate(8deg) } }
+
+/* ---- the speech bubble ---- */
+#bubble { position: absolute; right: 26px; bottom: 136px; width: 318px; box-sizing: border-box; padding: 14px 16px 12px;
+  background: #fffdf8; border: 2px solid #23212e; border-radius: 16px; box-shadow: 0 6px 18px rgba(0,0,0,.28);
+  animation: pop .18s ease-out; }
+#bubble::after { content: ""; position: absolute; right: 74px; bottom: -11px; width: 18px; height: 18px; background: #fffdf8;
+  border-right: 2px solid #23212e; border-bottom: 2px solid #23212e; transform: rotate(45deg); }
+#bubble[hidden], #chip[hidden] { display: none; }
+#text { padding-right: 18px; max-height: 190px; overflow-y: auto; overflow-wrap: anywhere; user-select: text; }
+#text.dots::after { content: "..."; display: inline-block; letter-spacing: 3px; animation: dots 1s steps(4) infinite; overflow: hidden; vertical-align: bottom; width: 0; }
+@keyframes dots { to { width: 1.6em } }
+@keyframes pop { from { transform: scale(.9) translateY(8px); opacity: 0 } }
+
+#close { position: absolute; top: 6px; right: 8px; width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent;
+  color: #6d6878; font-size: 18px; line-height: 1; cursor: pointer; }
+#close:hover { background: #ece8df; color: #23212e; }
+
+#reply { display: flex; gap: 6px; margin-top: 10px; }
+#reply[hidden] { display: none; }
+#input { flex: 1; min-width: 0; padding: 7px 10px; border: 1.5px solid #b9b5c4; border-radius: 9px; font: inherit; background: #fff; color: inherit; }
+#input:focus { outline: none; border-color: #4c4770; }
+#send { width: 36px; border: 0; border-radius: 9px; background: #23212e; color: #fff; font-size: 14px; cursor: pointer; }
+#send:disabled, #input:disabled { opacity: .5; cursor: default; }
+
+/* ---- "tucked away" note ---- */
+#chip { position: absolute; right: 30px; bottom: 136px; max-width: 300px; padding: 7px 12px; border-radius: 12px; background: #23212e; color: #f6f4ee;
+  font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,.3); animation: pop .18s ease-out; overflow-wrap: anywhere; }
+
+@media (prefers-reduced-motion: reduce) {
+  #bird, #eye, #crow.thinking #head, #crow.hop #bird { animation: none; }
+}

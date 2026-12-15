@@ -1,0 +1,32 @@
+name: Build Windows installer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist
+      - name: Publish the installer on the Releases page
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest dist/Trinket-Setup.exe \
+            --target "$GITHUB_SHA" \
+            --title "Trinket (latest build)" \
+            --notes "Download Trinket-Setup.exe below and run it. Windows will warn that it does not recognise the app: choose More info, then Run anyway."
