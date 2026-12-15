@@ -21,7 +21,7 @@ const DEFAULTS = {
   remarkChance: 0.4, // how often he comments on something he already knows
   reaskMs: 24 * 60 * MINUTE, // wait this long before asking about an ignored question again
   maxShrugs: 2, // unanswered questions about a program before he gives up on it
-  idleEndMs: 90 * 1000, // conversation ends after this much silence
+  idleEndMs: 45 * 1000, // conversation ends after this much silence
   askIdleMs: 30 * 1000, // ...or this much, when nobody has answered him at all
 };
 
