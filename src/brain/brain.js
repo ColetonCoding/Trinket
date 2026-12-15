@@ -41,6 +41,7 @@ class Brain extends EventEmitter {
     this.llm = llm;
     this.userName = 'someone';
     this.present = false; // is he on anyone's computer right now?
+    this.paused = false; // the nest sets this while he is busy with a note
     this.o = { ...DEFAULTS, ...options };
     this.now = options.now || (() => Date.now());
     this.random = options.random || Math.random;
@@ -87,7 +88,7 @@ class Brain extends EventEmitter {
 
   async userSaid(text) {
     text = String(text || '').trim();
-    if (!text || this.busy || !this.present) return;
+    if (!text || this.busy || !this.present || this.paused) return;
     if (!this.convo) this._begin('chat', this.current, null);
     const c = this.convo;
     c.userTurns += 1;
@@ -99,7 +100,7 @@ class Brain extends EventEmitter {
 
   // Clicked on while idle.
   poke() {
-    if (this.convo || this.busy || !this.present) return;
+    if (this.convo || this.busy || !this.present || this.paused) return;
     this._begin('chat', this.current, null);
     const line = POKES[Math.floor(this.random() * POKES.length)];
     this.convo.messages.push({ role: 'assistant', content: line });
@@ -114,7 +115,7 @@ class Brain extends EventEmitter {
   // ---- deciding whether to speak up -----------------------------------------------
 
   _consider(focus) {
-    if (!this.llm || !this.present || this.convo || this.busy || !focus) return;
+    if (!this.llm || !this.present || this.paused || this.convo || this.busy || !focus) return;
     const state = this.stash.state();
     const now = this.now();
     if (now - (state.lastSpokeAt || 0) < this.o.askCooldownMs) return;
@@ -226,7 +227,7 @@ class Brain extends EventEmitter {
     this.convo = null;
     this.emit('hide');
     if (!c) return;
-    this.emit('ended');
+    this.emit('ended', { kind: c.kind, answered: c.userTurns > 0 });
     if (c.userTurns === 0) {
       if (c.kind === 'ask') {
         const state = this.stash.state();

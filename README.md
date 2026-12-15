@@ -33,6 +33,17 @@ then wanders to another. Right-click his icon near the clock to **call him over*
 or to **keep him away** from your computer for a while. If he is in the middle of
 a conversation when called, he finishes it first.
 
+He has favourites: he visits people who answer him more often, and stays with
+them longer.
+
+### Notes
+
+Trinket carries notes between people. When he is on your computer, press the
+envelope button in his bubble (or right-click his icon and choose **Send a note
+with Trinket**), pick who it is for, write it, and give it to him. He flies it
+over, holds it out until it is read, and lets you know when it has been. If the
+other person is away, he keeps the note and delivers it when they are back.
+
 The connection between computers is not encrypted, so use it on your home network
 (or over a private network such as Tailscale for friends elsewhere), not across
 the open internet.
@@ -42,6 +53,9 @@ the open internet.
 - **He asks you.** Leave a program he has never seen in focus for about 15
   seconds and he will ask about it. Type an answer in his bubble and press Enter.
 - **You ask him.** Click him to start a conversation.
+- **Carry him.** Rest the mouse pointer on him for five seconds and he hops on.
+  Move him anywhere and click to put him down; he stays there. To undo, right-click
+  his icon and choose **Put Trinket back in his corner**.
 - **Send him off.** Press the × on his bubble, or press Esc.
 - **Right-click his icon near the clock** to shoo him away for a while, open his
   stash folder, change settings, or quit.

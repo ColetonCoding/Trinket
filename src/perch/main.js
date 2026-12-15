@@ -30,7 +30,15 @@ let nest = null;
 let server = null;
 let link = null; // how this computer talks to the nest, wherever it is
 let ignore = new Set();
-const status = { here: false, at: null, shooUntil: 0, link: 'connected', serverError: '' };
+const status = { here: false, at: null, shooUntil: 0, people: [], link: 'connected', serverError: '' };
+
+// Where the crow stands inside his window. The window is bigger than he is, to leave
+// room for his speech bubble; normally he is at its bottom-right, or bottom-left when
+// "flipped" because he has been put down near the left edge of the screen.
+const CROW_X = 329; // centre of the crow from the window's left edge (71 when flipped)
+const CROW_FLIPPED_X = WIDTH - CROW_X;
+let spot = null; // { x, y, flip }: where he was last put down, or null for his usual corner
+let carrying = null; // the timer that makes him follow the mouse
 
 const configFile = () => path.join(app.getPath('userData'), 'config.json');
 const nestDir = () => path.join(app.getPath('userData'), 'nest');
@@ -98,12 +106,63 @@ function send(event) {
   if (overlay && !overlay.isDestroyed()) overlay.webContents.send('trinket', event);
 }
 
-// Bottom-right corner of the main screen, standing on top of the taskbar.
+// Where he was last put down; otherwise the bottom-right corner of the main screen,
+// standing on top of the taskbar.
 function place() {
-  if (!overlay || overlay.isDestroyed()) return;
-  const area = screen.getPrimaryDisplay().workArea;
-  overlay.setBounds({ x: area.x + area.width - WIDTH - 8, y: area.y + area.height - HEIGHT, width: WIDTH, height: HEIGHT });
+  if (!overlay || overlay.isDestroyed() || carrying) return;
+  let flip = false;
+  let x;
+  let y;
+  const onScreen = spot && screen.getAllDisplays().some((d) => {
+    const a = d.workArea;
+    return spot.x >= a.x - 1 && spot.y >= a.y - 1 && spot.x + WIDTH <= a.x + a.width + 1 && spot.y + HEIGHT <= a.y + a.height + 1;
+  });
+  if (onScreen) ({ x, y, flip } = spot);
+  else {
+    const area = screen.getPrimaryDisplay().workArea;
+    x = area.x + area.width - WIDTH - 8;
+    y = area.y + area.height - HEIGHT;
+  }
+  overlay.setBounds({ x, y, width: WIDTH, height: HEIGHT });
   overlay.setAlwaysOnTop(true, 'screen-saver');
+  send({ type: 'flip', on: !!flip });
+}
+
+// He hops onto the mouse pointer and rides it until he is put down with a click.
+function carry(on) {
+  if (!overlay || overlay.isDestroyed()) return;
+  if (on) {
+    if (carrying) return;
+    const flipped = !!(spot && spot.flip);
+    carrying = setInterval(() => {
+      const p = screen.getCursorScreenPoint();
+      overlay.setBounds({ x: p.x - (flipped ? CROW_FLIPPED_X : CROW_X), y: p.y - HEIGHT + 12, width: WIDTH, height: HEIGHT });
+    }, 16);
+    return;
+  }
+  if (!carrying) return;
+  clearInterval(carrying);
+  carrying = null;
+  // Put him down where the pointer is, shifting just enough to keep his bubble on screen.
+  const p = screen.getCursorScreenPoint();
+  const area = screen.getDisplayNearestPoint(p).workArea;
+  const flip = p.x - CROW_X < area.x; // too close to the left edge: he turns around
+  let x = p.x - (flip ? CROW_FLIPPED_X : CROW_X);
+  x = Math.max(area.x, Math.min(area.x + area.width - WIDTH, x));
+  const y = Math.max(area.y, Math.min(area.y + area.height - HEIGHT, p.y - HEIGHT + 12));
+  spot = { x, y, flip };
+  const config = loadConfig();
+  config.spot = spot;
+  saveConfig(config);
+  place();
+}
+
+function backToCorner() {
+  spot = null;
+  const config = loadConfig();
+  delete config.spot;
+  saveConfig(config);
+  place();
 }
 
 function createOverlay() {
@@ -168,6 +227,7 @@ function refreshTray() {
     items.push({ label: problems[status.link] || 'Not connected', enabled: false });
   } else if (status.here) {
     items.push({ label: 'Talk to Trinket', click: () => link.poke() });
+    if (status.people.length) items.push({ label: 'Send a note with Trinket', click: () => send({ type: 'compose' }) });
   } else {
     items.push({ label: status.at ? `Call Trinket over (he is visiting ${status.at})` : 'Call Trinket over', click: () => link.poke() });
   }
@@ -184,6 +244,7 @@ function refreshTray() {
       });
     }
   }
+  if (spot) items.push({ label: 'Put Trinket back in his corner', click: backToCorner });
   items.push({ type: 'separator' });
   if (config.mode !== 'perch') items.push({ label: "Open Trinket's stash", click: () => shell.openPath(path.join(nestDir(), 'stash')) });
   items.push({ label: 'Settings', click: openSettings });
@@ -198,7 +259,9 @@ function onNestEvent(event) {
     status.here = !!event.here;
     status.at = event.at || null;
     status.shooUntil = event.shooUntil || 0;
+    status.people = Array.isArray(event.people) ? event.people : [];
     refreshTray();
+    send({ type: 'people' }); // the note button appears once there is someone to write to
   } else if (event.type === 'link') {
     status.link = event.state;
     refreshTray();
@@ -236,6 +299,7 @@ function connect(config) {
 function start() {
   const config = loadConfig();
   ignore = new Set((config.ignore || []).map((s) => s.toLowerCase()));
+  spot = config.spot && Number.isFinite(config.spot.x) && Number.isFinite(config.spot.y) ? config.spot : null;
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: config.autoStart !== false });
 
   ipcMain.on('say', (_e, text) => link.say(String(text).slice(0, 500)));
@@ -244,7 +308,12 @@ function start() {
   ipcMain.on('capture', (_e, on) => {
     if (overlay && !overlay.isDestroyed()) overlay.setIgnoreMouseEvents(!on, { forward: true });
   });
-  ipcMain.handle('ready', () => ({ away: !status.here }));
+  ipcMain.on('carry', (_e, on) => carry(!!on));
+  ipcMain.on('compose', (_e, on) => link.compose(!!on));
+  ipcMain.on('note', (_e, note) => link.note({ to: String(note.to), text: String(note.text).slice(0, 500) }));
+  ipcMain.on('noteRead', (_e, id) => link.noteRead(String(id)));
+  ipcMain.handle('people', () => status.people);
+  ipcMain.handle('ready', () => ({ away: !status.here, flip: !!(spot && spot.flip) }));
 
   ipcMain.handle('settings:get', () => {
     const c = loadConfig();

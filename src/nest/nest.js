@@ -7,8 +7,13 @@
 //
 //   thinking / speak / hide / stashed   shown only where he is
 //   away {on}                           he flew off (true) or landed here (false)
-//   where {here, at, shooUntil}         where he is now, for the tray menu
-//   notice {text}                       a short note (for example "he is busy")
+//   where {here, at, shooUntil, people} where he is now and who else is in the flock
+//   notice {text}                       a short remark (for example "he is busy")
+//   letter {on}                         he has a note in his beak
+//   note {id, from, fromId, text}       he is handing over a note; answer with noteRead(id)
+//
+// He also carries notes between people, and he has favourites: he visits people who
+// answer him more often, and stays with them longer.
 const { EventEmitter } = require('events');
 
 const MINUTE = 60 * 1000;
@@ -18,6 +23,10 @@ const DEFAULTS = {
   minStayMs: 6 * MINUTE, // he stays at least this long before wandering on
   maxStayMs: 15 * MINUTE,
   activeMs: 3 * MINUTE, // someone counts as "at their computer" if seen this recently
+  readWaitMs: 10 * MINUTE, // how long he holds a note out before trying again later
+  retryMs: 5 * MINUTE,
+  composeMs: 5 * MINUTE, // how long he waits while someone writes a note
+  maxNotes: 50,
   tickMs: 20 * 1000,
 };
 
@@ -34,11 +43,16 @@ class Nest extends EventEmitter {
     this.flying = false;
     this.pendingCall = null;
     this.stayUntil = 0;
+    this.reading = null; // id of the note he is holding out to someone
+    this.holding = false; // someone is writing a note for him to carry
 
     for (const type of ['thinking', 'speak', 'hide', 'stashed']) {
       brain.on(type, (data) => this._sendTo(this.location, { type, ...data }));
     }
-    brain.on('ended', () => this._afterConversation());
+    brain.on('ended', (result) => {
+      this._score(this.location, result || {});
+      this._afterConversation();
+    });
     this.timer = setInterval(() => this.tick(), this.o.tickMs);
     if (this.timer.unref) this.timer.unref();
   }
@@ -46,6 +60,17 @@ class Nest extends EventEmitter {
   stop() {
     clearInterval(this.timer);
     clearTimeout(this._flight);
+    clearTimeout(this._readTimer);
+    clearTimeout(this._holdTimer);
+  }
+
+  // Busy in any way that means he should not be sent somewhere else right now.
+  busy() {
+    return this.flying || this.brain.isBusy() || !!this.reading || this.holding;
+  }
+
+  _syncPause() {
+    this.brain.paused = !!this.reading || this.holding;
   }
 
   // ---- computers coming and going -------------------------------------------------
@@ -55,8 +80,9 @@ class Nest extends EventEmitter {
     if (old) this._drop(old); // the same computer reconnecting
     const device = { id, name: name || 'someone', send, focus: null, lastActive: this.now() };
     this.devices.set(id, device);
-    this._tellWhere(device);
-    if (this.location === null && !this.flying) this._wander();
+    this._remember(id, device.name);
+    this._tellEveryone();
+    if (!this._deliverNext() && this.location === null && !this.flying) this._wander();
 
     const mine = () => this.devices.get(id) === device;
     return {
@@ -70,7 +96,10 @@ class Nest extends EventEmitter {
         if (mine()) device.lastActive = this.now();
       },
       rename: (newName) => {
-        if (mine() && newName) device.name = newName;
+        if (!mine() || !newName) return;
+        device.name = newName;
+        this._remember(id, newName);
+        this._tellEveryone();
       },
       say: (text) => {
         if (mine() && this.location === id) this.brain.userSaid(text);
@@ -80,6 +109,9 @@ class Nest extends EventEmitter {
       },
       poke: () => mine() && this.call(id),
       shoo: (minutes) => mine() && this.shoo(id, minutes),
+      compose: (on) => mine() && this._compose(id, on),
+      note: (note) => mine() && this._takeNote(device, note || {}),
+      noteRead: (noteId) => mine() && this._noteRead(id, noteId),
       leave: () => mine() && this._drop(device),
     };
   }
@@ -88,11 +120,133 @@ class Nest extends EventEmitter {
     this.devices.delete(device.id);
     if (this.pendingCall === device.id) this.pendingCall = null;
     if (this.location === device.id) {
+      clearTimeout(this._readTimer);
+      clearTimeout(this._holdTimer);
+      this.reading = null; // the note stays in the queue for next time
+      this.holding = false;
+      this._syncPause();
       this.brain.leave();
       this.location = null;
       this._tellEveryone();
-      this._wander();
+      if (!this._deliverNext()) this._wander();
+    } else {
+      this._tellEveryone();
     }
+  }
+
+  // ---- people and favourites ------------------------------------------------------
+
+  _remember(id, name) {
+    const state = this.stash.state();
+    state.people = state.people || {};
+    state.people[id] = { ...(state.people[id] || {}), name, lastSeen: this.now() };
+    this.stash.saveState(state);
+  }
+
+  // After each conversation: did he ask, and did they answer? Old history slowly fades.
+  _score(id, { kind, answered }) {
+    const state = this.stash.state();
+    const person = (state.people || {})[id];
+    if (!person) return;
+    person.asked = (person.asked || 0) * 0.97 + (kind === 'chat' ? 0 : 1);
+    person.answered = (person.answered || 0) * 0.97 + (answered ? 1 : 0);
+    this.stash.saveState(state);
+  }
+
+  // 0.1 (ignores him) to 1.5 (talks to him a lot). Strangers start at 0.5.
+  fondness(id) {
+    const person = (this.stash.state().people || {})[id] || {};
+    const value = ((person.answered || 0) + 1) / ((person.asked || 0) + 2);
+    return Math.max(0.1, Math.min(1.5, value));
+  }
+
+  // ---- carrying notes -------------------------------------------------------------
+
+  // Someone started or stopped writing a note: he waits quietly meanwhile.
+  _compose(id, on) {
+    if (this.location !== id) return;
+    clearTimeout(this._holdTimer);
+    if (on) this.brain.dismiss();
+    this.holding = !!on;
+    this._syncPause();
+    if (on) {
+      this._holdTimer = setTimeout(() => {
+        this.holding = false;
+        this._syncPause();
+      }, this.o.composeMs);
+    }
+  }
+
+  _takeNote(sender, { to, text }) {
+    text = String(text || '').trim().slice(0, 500);
+    const state = this.stash.state();
+    const person = (state.people || {})[to];
+    if (!text || !person || to === sender.id) return;
+    if (this.location !== sender.id) {
+      return this._sendTo(sender.id, { type: 'notice', text: 'Trinket has to be here to take a note. Call him over first.' });
+    }
+    this._compose(sender.id, false);
+    const id = `${this.now().toString(36)}-${Math.floor(this.random() * 1e9).toString(36)}`;
+    state.notes = (state.notes || []).slice(-(this.o.maxNotes - 1));
+    state.notes.push({ id, fromId: sender.id, from: sender.name, to, text, at: this.now() });
+    this.stash.saveState(state);
+    const note = state.notes[state.notes.length - 1];
+    if (!this._deliverNext(sender.id, note)) {
+      this._sendTo(sender.id, { type: 'notice', text: `${person.name} is not around right now. Trinket will bring your note when they are.` });
+    }
+  }
+
+  // Start delivering the oldest note whose reader is at their computer. Returns true if he set off.
+  _deliverNext(announceTo, justTaken) {
+    if (this.busy()) return false;
+    const now = this.now();
+    const note = (this.stash.state().notes || []).find((n) => {
+      const d = this.devices.get(n.to);
+      return d && !this.shooUntil(n.to) && now - d.lastActive < this.o.activeMs && (n.retryAt || 0) <= now;
+    });
+    if (!note) return false;
+    const reader = this.devices.get(note.to);
+    if (announceTo && justTaken && justTaken.id === note.id) {
+      this._sendTo(announceTo, { type: 'notice', text: `Trinket is taking your note to ${reader.name}.` });
+    }
+    if (this.location === note.to) this._handOver(note);
+    else {
+      this._sendTo(this.location, { type: 'letter', on: true });
+      this._flyTo(note.to, () => this._handOver(note));
+    }
+    return true;
+  }
+
+  _handOver(note) {
+    this.reading = note.id;
+    this._syncPause();
+    this._sendTo(note.to, { type: 'note', id: note.id, from: note.from, fromId: note.fromId, text: note.text });
+    clearTimeout(this._readTimer);
+    this._readTimer = setTimeout(() => {
+      // Nobody took it. Keep the note and try again later.
+      const state = this.stash.state();
+      const kept = (state.notes || []).find((n) => n.id === note.id);
+      if (kept) kept.retryAt = this.now() + this.o.retryMs;
+      this.stash.saveState(state);
+      this.reading = null;
+      this._syncPause();
+      this._sendTo(note.to, { type: 'hide' });
+      this._sendTo(note.to, { type: 'letter', on: false });
+    }, this.o.readWaitMs);
+  }
+
+  _noteRead(readerId, noteId) {
+    if (this.reading !== noteId || this.location !== readerId) return;
+    clearTimeout(this._readTimer);
+    const state = this.stash.state();
+    const note = (state.notes || []).find((n) => n.id === noteId);
+    state.notes = (state.notes || []).filter((n) => n.id !== noteId);
+    this.stash.saveState(state);
+    this.reading = null;
+    this._syncPause();
+    const reader = this.devices.get(readerId);
+    if (note && reader) this._sendTo(note.fromId, { type: 'notice', text: `${reader.name} read your note.` });
+    this._deliverNext();
   }
 
   // ---- moving him around ----------------------------------------------------------
@@ -103,7 +257,7 @@ class Nest extends EventEmitter {
     if (!device) return;
     this._setShoo(id, 0);
     if (this.location === id) return this.brain.poke();
-    if (this.flying || this.brain.isBusy()) {
+    if (this.busy()) {
       this.pendingCall = id;
       const host = this.devices.get(this.location);
       this._sendTo(id, { type: 'notice', text: host ? `Trinket is busy with ${host.name}. He will come over when he is done.` : 'Trinket is on his way.' });
@@ -116,6 +270,11 @@ class Nest extends EventEmitter {
     this._setShoo(id, minutes > 0 ? this.now() + minutes * MINUTE : 0);
     if (minutes > 0 && this.location === id) {
       if (this.pendingCall === id) this.pendingCall = null;
+      clearTimeout(this._readTimer);
+      clearTimeout(this._holdTimer);
+      this.reading = null;
+      this.holding = false;
+      this._syncPause();
       const next = this._pick(id);
       if (next) this._flyTo(next);
       else this._flyTo(null);
@@ -145,13 +304,19 @@ class Nest extends EventEmitter {
   }
 
   _pick(except) {
-    const list = this._candidates(except);
+    // Favourites: the more someone answers him, the likelier he visits them.
+    const list = this._candidates(except).map((d) => ({ id: d.id, weight: 0.2 + this.fondness(d.id) }));
     if (!list.length) return null;
-    return list[Math.floor(this.random() * list.length)].id;
+    let roll = this.random() * list.reduce((sum, c) => sum + c.weight, 0);
+    for (const c of list) {
+      roll -= c.weight;
+      if (roll < 0) return c.id;
+    }
+    return list[list.length - 1].id;
   }
 
   _wander() {
-    if (this.flying || this.brain.isBusy()) return;
+    if (this.busy()) return;
     const next = this._pick(this.location);
     if (next) this._flyTo(next);
   }
@@ -169,7 +334,8 @@ class Nest extends EventEmitter {
       const device = id && this.devices.get(id);
       if (device && !this.shooUntil(id)) {
         this.location = id;
-        this.stayUntil = this.now() + this.o.minStayMs + this.random() * (this.o.maxStayMs - this.o.minStayMs);
+        const stay = this.o.minStayMs + this.random() * (this.o.maxStayMs - this.o.minStayMs);
+        this.stayUntil = this.now() + stay * (0.6 + 0.6 * Math.min(1, this.fondness(id))); // longer with favourites
         this.brain.arrive({ name: device.name, focus: device.focus });
         this._sendTo(id, { type: 'away', on: false });
         this._tellEveryone();
@@ -200,7 +366,8 @@ class Nest extends EventEmitter {
       this.stash.saveState(state);
       this._tellEveryone();
     }
-    if (this.flying || this.brain.isBusy()) return;
+    if (this.busy()) return;
+    if (this._deliverNext()) return;
     if (this.pendingCall) return this._afterConversation();
     const here = this.devices.get(this.location);
     if (!here) return this._wander();
@@ -227,6 +394,9 @@ class Nest extends EventEmitter {
       here: this.location === device.id,
       at: host && host.id !== device.id ? host.name : null,
       shooUntil: this.shooUntil(device.id),
+      people: Object.entries(this.stash.state().people || {})
+        .filter(([id]) => id !== device.id)
+        .map(([id, p]) => ({ id, name: p.name, online: this.devices.has(id) })),
     });
   }
 

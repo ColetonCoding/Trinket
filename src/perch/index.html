@@ -8,17 +8,40 @@
 <body>
   <div id="stage">
     <div id="bubble" class="hit" hidden>
-      <button id="close" title="Send him off" aria-label="Close">&#215;</button>
-      <div id="text"></div>
-      <form id="reply">
-        <input id="input" type="text" maxlength="500" placeholder="Tell Trinket..." autocomplete="off" spellcheck="true">
-        <button id="send" type="submit" aria-label="Send">&#10148;</button>
+      <button id="close" title="Close" aria-label="Close">&#215;</button>
+
+      <div id="speech">
+        <div id="text"></div>
+        <form id="reply">
+          <input id="input" type="text" maxlength="500" placeholder="Tell Trinket..." autocomplete="off" spellcheck="true">
+          <button id="noteButton" type="button" title="Send a note with Trinket" aria-label="Send a note with Trinket" hidden>&#9993;</button>
+          <button id="send" type="submit" aria-label="Send">&#10148;</button>
+        </form>
+      </div>
+
+      <form id="composer" hidden>
+        <label for="noteTo">A note for</label>
+        <select id="noteTo"></select>
+        <textarea id="noteText" maxlength="300" placeholder="Write your note..." aria-label="Your note"></textarea>
+        <div class="buttons">
+          <button id="noteCancel" type="button" class="plain">Never mind</button>
+          <button id="noteGive" type="submit">Give it to Trinket</button>
+        </div>
       </form>
+
+      <div id="letterView" hidden>
+        <div id="letterFrom"></div>
+        <div id="letterText"></div>
+        <div class="buttons">
+          <button id="letterReply" type="button" class="plain">Write back</button>
+          <button id="letterDone" type="button">Got it</button>
+        </div>
+      </div>
     </div>
     <div id="chip" hidden></div>
 
     <div id="crow" class="hit" role="img" aria-label="Trinket the crow">
-      <div id="bird"><img id="pose" src="../../assets/crow/interested.png" alt="" draggable="false"></div>
+      <div id="bird"><img id="pose" src="../../assets/crow/interested.png" alt="" draggable="false"><div id="letter" hidden></div></div>
     </div>
   </div>
   <script src="crow.js"></script>

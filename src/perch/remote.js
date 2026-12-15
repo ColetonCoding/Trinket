@@ -59,7 +59,7 @@ function connectToNest({ address, password, id, name, onEvent }) {
         // He cannot be here if we cannot reach him.
         onEvent({ type: 'hide' });
         onEvent({ type: 'away', on: true });
-        onEvent({ type: 'where', here: false, at: null, shooUntil: 0 });
+        onEvent({ type: 'where', here: false, at: null, shooUntil: 0, people: [] });
       }
       if (state !== 'denied') setState('lost');
       retry = setTimeout(open, state === 'denied' ? 30000 : 5000);
@@ -78,6 +78,9 @@ function connectToNest({ address, password, id, name, onEvent }) {
     dismiss: () => send({ type: 'dismiss' }),
     poke: () => send({ type: 'poke' }),
     shoo: (minutes) => send({ type: 'shoo', minutes }),
+    compose: (on) => send({ type: 'compose', on }),
+    note: ({ to, text }) => send({ type: 'note', to, text }),
+    noteRead: (noteId) => send({ type: 'noteRead', id: noteId }),
     leave: () => {
       stopped = true;
       clearTimeout(retry);

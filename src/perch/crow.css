@@ -14,6 +14,25 @@ body { font: 15px/1.4 "Segoe UI", system-ui, sans-serif; color: #23212b; }
 @keyframes bob { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-2px) } }
 @keyframes hop { 0%, 100% { transform: translateY(0) } 45% { transform: translateY(-14px) } }
 
+#crow.carried { cursor: grabbing; }
+#crow.carried #bird { animation: sway .9s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes sway { 0%, 100% { transform: rotate(-5deg) } 50% { transform: rotate(5deg) } }
+
+/* the note in his beak (a stand-in until there is real art) */
+#letter { position: absolute; left: 0; top: 42px; width: 28px; height: 19px; box-sizing: border-box; background: #fffdf8; border: 2px solid #23212e; border-radius: 3px;
+  transform: rotate(-12deg); overflow: hidden; }
+#letter[hidden] { display: none; }
+#letter::before { content: ""; position: absolute; left: 3px; top: -12px; width: 18px; height: 18px; border-right: 2px solid #23212e; border-bottom: 2px solid #23212e; transform: rotate(45deg); }
+
+/* put down near the left edge of the screen: everything mirrors */
+body.flip #crow { right: auto; left: 12px; }
+body.flip #pose { transform: none; }
+body.flip #letter { left: auto; right: 0; transform: rotate(12deg); }
+body.flip #crow.away { transform: translate(-180px, -460px) rotate(18deg); }
+body.flip #bubble { right: auto; left: 26px; }
+body.flip #bubble::after { right: auto; left: 78px; }
+body.flip #chip { right: auto; left: 30px; }
+
 /* ---- the speech bubble ---- */
 #bubble { position: absolute; right: 26px; bottom: 166px; width: 318px; box-sizing: border-box; padding: 14px 16px 12px;
   background: #fffdf8; border: 2px solid #23212e; border-radius: 16px; box-shadow: 0 6px 18px rgba(0,0,0,.28);
@@ -31,7 +50,20 @@ body { font: 15px/1.4 "Segoe UI", system-ui, sans-serif; color: #23212b; }
 #close:hover { background: #ece8df; color: #23212e; }
 
 #reply { display: flex; gap: 6px; margin-top: 10px; }
-#reply[hidden] { display: none; }
+#reply[hidden], #speech[hidden], #composer[hidden], #letterView[hidden], #noteButton[hidden] { display: none; }
+#noteButton { width: 36px; border: 1.5px solid #23212e; border-radius: 9px; background: transparent; color: #23212e; font-size: 16px; cursor: pointer; }
+#noteButton:hover { background: #ece8df; }
+
+#composer label { font-weight: 600; margin-right: 6px; }
+#noteTo { font: inherit; padding: 4px 6px; border: 1.5px solid #b9b5c4; border-radius: 8px; background: #fff; max-width: 190px; }
+#noteText { display: block; width: 100%; box-sizing: border-box; height: 84px; margin-top: 8px; padding: 7px 10px; border: 1.5px solid #b9b5c4; border-radius: 9px; font: inherit; resize: none; background: #fff; color: inherit; }
+#noteText:focus, #noteTo:focus { outline: none; border-color: #4c4770; }
+.buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.buttons button { font: inherit; padding: 6px 12px; border-radius: 9px; border: 1.5px solid #23212e; background: #23212e; color: #fff; cursor: pointer; }
+.buttons button.plain { background: transparent; color: #23212e; }
+.buttons button:disabled { opacity: .5; cursor: default; }
+#letterFrom { font-weight: 600; padding-right: 18px; }
+#letterText { margin-top: 6px; max-height: 170px; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
 #input { flex: 1; min-width: 0; padding: 7px 10px; border: 1.5px solid #b9b5c4; border-radius: 9px; font: inherit; background: #fff; color: inherit; }
 #input:focus { outline: none; border-color: #4c4770; }
 #send { width: 36px; border: 0; border-radius: 9px; background: #23212e; color: #fff; font-size: 14px; cursor: pointer; }
@@ -42,5 +74,5 @@ body { font: 15px/1.4 "Segoe UI", system-ui, sans-serif; color: #23212b; }
   font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,.3); animation: pop .18s ease-out; overflow-wrap: anywhere; }
 
 @media (prefers-reduced-motion: reduce) {
-  #bird, #crow.hop #bird { animation: none; }
+  #bird, #crow.hop #bird, #crow.carried #bird { animation: none; }
 }

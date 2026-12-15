@@ -163,3 +163,81 @@ test('over the network: password is required, and events reach the right compute
   await until(() => s.nest.devices.size === 0);
   assert.equal(s.nest.location, null);
 });
+
+test('carrying a note: he takes it, flies, hands it over, and tells the sender it was read', async (t) => {
+  const s = setup();
+  t.after(() => s.nest.stop());
+  const sam = s.join('a', 'Sam');
+  await until(() => sam.here());
+  const riley = s.join('b', 'Riley');
+  assert.deepEqual(sam.last('where').people, [{ id: 'b', name: 'Riley', online: true }]);
+
+  sam.handle.compose(true);
+  sam.handle.focus({ exe: 'EscapeFromTarkov', title: 'x' }); // he does not interrupt note writing
+  await wait(40);
+  assert.equal(s.said.length, 0);
+
+  sam.handle.note({ to: 'b', text: 'Dinner is at 6' });
+  assert.match(sam.last('notice').text, /taking your note to Riley/);
+  assert.deepEqual(sam.last('letter'), { type: 'letter', on: true });
+  await until(() => riley.last('note'));
+  assert.equal(riley.here(), true);
+  assert.equal(riley.last('note').from, 'Sam');
+  assert.equal(riley.last('note').text, 'Dinner is at 6');
+
+  // While he holds the note out he neither chats nor leaves.
+  riley.handle.focus({ exe: 'blender', title: 'x' });
+  sam.handle.poke();
+  await wait(60);
+  assert.equal(s.said.length, 0);
+  assert.equal(riley.here(), true);
+  assert.equal(s.stash.state().notes.length, 1);
+
+  riley.handle.noteRead(riley.last('note').id);
+  assert.equal(s.stash.state().notes.length, 0);
+  assert.match(sam.last('notice').text, /Riley read your note/);
+});
+
+test('a note for someone who is away waits, and is delivered when they come back', async (t) => {
+  const s = setup();
+  t.after(() => s.nest.stop());
+  const sam = s.join('a', 'Sam');
+  await until(() => sam.here());
+  const riley = s.join('b', 'Riley');
+  riley.handle.leave();
+  assert.deepEqual(sam.last('where').people, [{ id: 'b', name: 'Riley', online: false }]);
+
+  sam.handle.note({ to: 'b', text: 'Call me' });
+  assert.match(sam.last('notice').text, /Riley is not around/);
+  assert.equal(sam.here(), true);
+
+  const back = s.join('b', 'Riley');
+  await until(() => back.last('note'));
+  assert.equal(back.last('note').text, 'Call me');
+  // Notes survive a restart: they live in the nest's state file.
+  assert.equal(JSON.parse(fs.readFileSync(path.join(s.root, 'state.json'), 'utf8')).notes.length, 1);
+});
+
+test('favourites: answering him raises fondness, ignoring him lowers it', async (t) => {
+  const s = setup();
+  t.after(() => s.nest.stop());
+  const sam = s.join('a', 'Sam');
+  await until(() => sam.here());
+  assert.equal(s.nest.fondness('a'), 0.5);
+
+  sam.handle.focus({ exe: 'EscapeFromTarkov', title: 'x' });
+  await until(() => sam.last('speak'));
+  await sam.handle.say('It is a game');
+  sam.handle.dismiss();
+  const liked = s.nest.fondness('a');
+  assert.ok(liked > 0.5);
+
+  for (let i = 0; i < 3; i++) {
+    s.tick(25 * 60 * 60 * 1000);
+    sam.handle.focus({ exe: `mystery${i}`, title: 'x' });
+    await until(() => s.brain.convo);
+    await wait(10);
+    sam.handle.dismiss();
+  }
+  assert.ok(s.nest.fondness('a') < liked);
+});
