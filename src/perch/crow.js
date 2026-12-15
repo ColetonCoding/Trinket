@@ -104,6 +104,11 @@ function show(event) {
     hop();
     clearTimeout(chipTimer);
     chipTimer = setTimeout(() => { chip.hidden = true; }, 6000);
+  } else if (event.type === 'notice') {
+    chip.textContent = event.text;
+    chip.hidden = false;
+    clearTimeout(chipTimer);
+    chipTimer = setTimeout(() => { chip.hidden = true; }, 7000);
   } else if (event.type === 'away') {
     if (event.on) hideBubble();
     setPose(event.on ? 'startled' : 'interested');

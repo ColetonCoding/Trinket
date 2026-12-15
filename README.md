@@ -16,6 +16,27 @@ in a stash of folders he can read back later.
 Trinket sits in the bottom-right corner of the screen, and has an icon near the
 clock (it may be under the small `^` arrow).
 
+## One Trinket, several computers
+
+There is only one Trinket. His **nest** is the computer that holds his memory and
+his key; he flies from there to every connected computer, one at a time.
+
+1. **On the computer that stays switched on:** install Trinket, open Settings,
+   choose **This computer is his nest**, make up a flock password, enter his key,
+   and Save. Windows will ask whether Trinket may use the network: choose **Allow**.
+   Settings now shows the nest's address (for example `192.168.1.20`).
+2. **On every other computer:** install Trinket, open Settings, choose **His nest
+   is on another computer**, enter that address and the flock password, and Save.
+
+He lands on whichever computer has someone at it, stays a while (6 to 15 minutes),
+then wanders to another. Right-click his icon near the clock to **call him over**
+or to **keep him away** from your computer for a while. If he is in the middle of
+a conversation when called, he finishes it first.
+
+The connection between computers is not encrypted, so use it on your home network
+(or over a private network such as Tailscale for friends elsewhere), not across
+the open internet.
+
 ## Using him
 
 - **He asks you.** Leave a program he has never seen in focus for about 15
@@ -31,14 +52,18 @@ ignore his question about a program twice he stops asking about it.
 ## What he can see
 
 Only the name of the program in focus and the title of its window. He never
-sees the screen. List programs he should ignore entirely in Settings.
+sees the screen. Programs listed in Settings are never reported at all, not even
+to the nest.
+
+He only knows crow things and what people have taught him. Anything else he has
+to ask about.
 
 Games running in exclusive fullscreen cover him; use borderless or windowed mode
 to see him over a game.
 
 ## His stash
 
-Plain text you can open and edit, under `%APPDATA%\Trinket\nest`:
+Plain text you can open and edit, on the nest computer under `%APPDATA%\Trinket\nest`:
 
 - `personality.md`: who Trinket is. Replace this with your own character profile.
 - `stash\<subject>\notes.md`: what he has been told about each subject.
@@ -46,7 +71,8 @@ Plain text you can open and edit, under `%APPDATA%\Trinket\nest`:
 ## How it is built
 
 - `src/brain`: when he speaks, what he says (Claude Haiku), and what he files (Claude Sonnet).
-- `src/perch`: the crow on screen, the tray icon, Settings, and the focus watcher.
+- `src/nest`: which computer he is on, flying between them, and the network server.
+- `src/perch`: the crow on screen, the tray icon, Settings, the focus watcher, and the link to a remote nest.
 - Every push to `main` builds a new installer and replaces the "latest build" release.
 
 To run from source: `npm install`, then `npm start`. Tests: `npm test`.

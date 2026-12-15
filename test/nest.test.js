@@ -1,0 +1,165 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { Stash } = require('../src/brain/stash');
+const { Brain } = require('../src/brain/brain');
+const { Nest } = require('../src/nest/nest');
+const { serveNest } = require('../src/nest/server');
+const { connectToNest } = require('../src/perch/remote');
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (check, ms = 3000) => {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error('timed out waiting');
+    await wait(10);
+  }
+};
+
+function setup() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'trinket-nest-'));
+  const stash = new Stash(root);
+  const said = [];
+  const llm = {
+    async say(req) { said.push(req); return `reply ${said.length}`; },
+    async file() { return { subjects: [] }; },
+  };
+  let clock = 1_000_000_000;
+  const brain = new Brain({ stash, llm, options: { settleMs: 5, now: () => clock, random: () => 0 } });
+  const nest = new Nest({ brain, stash, options: { flightMs: 20, tickMs: 1e9, minStayMs: 60000, maxStayMs: 60000, now: () => clock, random: () => 0 } });
+  const join = (id, name) => {
+    const events = [];
+    const handle = nest.join({ id, name, send: (e) => events.push(e) });
+    const last = (type) => events.filter((e) => e.type === type).at(-1);
+    return { id, events, handle, last, here: () => (last('where') || {}).here === true };
+  };
+  return { root, stash, brain, nest, said, join, tick: (ms) => { clock += ms; } };
+}
+
+test('there is one Trinket: he is on one computer at a time and only talks there', async (t) => {
+  const s = setup();
+  t.after(() => s.nest.stop());
+  const sam = s.join('a', 'Sam');
+  await until(() => sam.here());
+  const riley = s.join('b', 'Riley');
+  await wait(50);
+  assert.equal(riley.here(), false);
+  assert.equal(riley.last('where').at, 'Sam');
+
+  // Riley's programs are not his business while he is with Sam.
+  riley.handle.focus({ exe: 'blender', title: 'Blender' });
+  riley.handle.say('hello?');
+  await wait(40);
+  assert.equal(s.said.length, 0);
+
+  sam.handle.focus({ exe: 'EscapeFromTarkov', title: 'EscapeFromTarkov' });
+  await until(() => sam.last('speak'));
+  assert.match(s.said[0].messages[0].content, /Sam has a program open/);
+  assert.equal(riley.events.some((e) => e.type === 'speak'), false);
+});
+
+test('calling him over: he finishes his conversation, then flies', async (t) => {
+  const s = setup();
+  t.after(() => s.nest.stop());
+  const sam = s.join('a', 'Sam');
+  await until(() => sam.here());
+  const riley = s.join('b', 'Riley');
+  sam.handle.poke();
+  await sam.handle.say('hi');
+  assert.ok(s.brain.isBusy());
+
+  riley.handle.poke();
+  assert.match(riley.last('notice').text, /busy with Sam/);
+  assert.equal(riley.here(), false);
+
+  sam.handle.dismiss();
+  await until(() => riley.here());
+  assert.equal(sam.here(), false);
+  assert.deepEqual(sam.last('away'), { type: 'away', on: true });
+  assert.deepEqual(riley.last('away'), { type: 'away', on: false });
+  assert.equal(sam.last('where').at, 'Riley');
+  await until(() => riley.last('speak')); // he greets whoever called him
+});
+
+test('shooing sends him elsewhere, and he wanders on after his stay', async (t) => {
+  const s = setup();
+  t.after(() => s.nest.stop());
+  const sam = s.join('a', 'Sam');
+  await until(() => sam.here());
+  const riley = s.join('b', 'Riley');
+
+  sam.handle.shoo(60);
+  await until(() => riley.here());
+  assert.ok(sam.last('where').shooUntil > 0);
+
+  // His stay with Riley runs out, but Sam is off limits: he stays put.
+  s.tick(2 * 60 * 1000);
+  sam.handle.active();
+  riley.handle.active();
+  s.nest.tick();
+  await wait(60);
+  assert.equal(riley.here(), true);
+
+  // Once the shoo has run out he is free to wander back.
+  s.tick(61 * 60 * 1000);
+  sam.handle.active();
+  riley.handle.active();
+  s.nest.tick();
+  await until(() => sam.here());
+  assert.equal(sam.last('where').shooUntil, 0);
+});
+
+test('alone and shooed, he goes back to his nest; a computer leaving frees him', async (t) => {
+  const s = setup();
+  t.after(() => s.nest.stop());
+  const sam = s.join('a', 'Sam');
+  await until(() => sam.here());
+  sam.handle.shoo(30);
+  await until(() => !sam.here());
+  await wait(60);
+  assert.equal(s.nest.location, null);
+  sam.handle.poke(); // calling him cancels the shoo
+  await until(() => sam.here());
+
+  const riley = s.join('b', 'Riley');
+  sam.handle.leave();
+  await until(() => riley.here());
+});
+
+test('over the network: password is required, and events reach the right computer', async (t) => {
+  const s = setup();
+  const server = serveNest({ nest: s.nest, password: 'shiny', port: 0 });
+  await until(() => server.address());
+  const address = `127.0.0.1:${server.address().port}`;
+  const links = [];
+  t.after(async () => {
+    for (const l of links) l.leave();
+    s.nest.stop();
+    await server.close();
+  });
+  const dial = (id, name, password) => {
+    const events = [];
+    const link = connectToNest({ address, password, id, name, onEvent: (e) => events.push(e) });
+    links.push(link);
+    const last = (type) => events.filter((e) => e.type === type).at(-1);
+    return { link, events, last };
+  };
+
+  const stranger = dial('x', 'Stranger', 'wrong');
+  await until(() => stranger.last('link') && stranger.last('link').state === 'denied');
+  assert.equal(s.nest.devices.size, 0);
+
+  const sam = dial('a', 'Sam', 'shiny');
+  await until(() => sam.last('where') && sam.last('where').here);
+  sam.link.focus({ exe: 'EscapeFromTarkov', title: 'EscapeFromTarkov' });
+  await until(() => sam.last('speak'));
+  sam.link.say('It is a game');
+  await until(() => s.said.length === 2);
+  assert.match(s.said[1].messages.at(-1).content, /It is a game/);
+
+  sam.link.leave();
+  await until(() => s.nest.devices.size === 0);
+  assert.equal(s.nest.location, null);
+});

@@ -3,9 +3,9 @@ body { font: 15px/1.4 "Segoe UI", system-ui, sans-serif; color: #23212b; }
 #stage { position: absolute; inset: 0; }
 
 /* ---- the crow ---- */
-#crow { position: absolute; right: 12px; bottom: 6px; width: 118px; height: 150px; cursor: pointer;
+#crow { position: absolute; right: 12px; bottom: 0; width: 118px; height: 150px; cursor: pointer;
   transition: transform .7s cubic-bezier(.5,-0.3,.7,.4), opacity .6s; }
-#crow::before { content: ""; position: absolute; left: 22px; right: 14px; bottom: -2px; height: 9px; border-radius: 50%; background: rgba(0,0,0,.25); }
+#crow::before { content: ""; position: absolute; left: 22px; right: 14px; bottom: 0; height: 7px; border-radius: 50%; background: rgba(0,0,0,.25); }
 #bird { position: absolute; inset: 0; animation: bob 3.2s ease-in-out infinite; }
 #pose { display: block; width: 100%; height: 100%; transform: scaleX(-1); /* the art faces right; he sits on the right and looks in */ }
 #crow.hop #bird { animation: hop .45s ease-out 2; }
@@ -15,7 +15,7 @@ body { font: 15px/1.4 "Segoe UI", system-ui, sans-serif; color: #23212b; }
 @keyframes hop { 0%, 100% { transform: translateY(0) } 45% { transform: translateY(-14px) } }
 
 /* ---- the speech bubble ---- */
-#bubble { position: absolute; right: 26px; bottom: 172px; width: 318px; box-sizing: border-box; padding: 14px 16px 12px;
+#bubble { position: absolute; right: 26px; bottom: 166px; width: 318px; box-sizing: border-box; padding: 14px 16px 12px;
   background: #fffdf8; border: 2px solid #23212e; border-radius: 16px; box-shadow: 0 6px 18px rgba(0,0,0,.28);
   animation: pop .18s ease-out; }
 #bubble::after { content: ""; position: absolute; right: 78px; bottom: -11px; width: 18px; height: 18px; background: #fffdf8;
@@ -38,7 +38,7 @@ body { font: 15px/1.4 "Segoe UI", system-ui, sans-serif; color: #23212b; }
 #send:disabled, #input:disabled { opacity: .5; cursor: default; }
 
 /* ---- "tucked away" note ---- */
-#chip { position: absolute; right: 30px; bottom: 168px; max-width: 300px; padding: 7px 12px; border-radius: 12px; background: #23212e; color: #f6f4ee;
+#chip { position: absolute; right: 30px; bottom: 162px; max-width: 300px; padding: 7px 12px; border-radius: 12px; background: #23212e; color: #f6f4ee;
   font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,.3); animation: pop .18s ease-out; overflow-wrap: anywhere; }
 
 @media (prefers-reduced-motion: reduce) {

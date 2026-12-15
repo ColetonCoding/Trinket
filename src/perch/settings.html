@@ -5,32 +5,68 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
 <title>Trinket settings</title>
 <style>
-  body { font: 14px/1.45 "Segoe UI", system-ui, sans-serif; margin: 0; padding: 22px 24px; background: #f4f2ee; color: #23212b; }
-  h1 { font-size: 20px; margin: 0 0 16px; }
-  label { display: block; font-weight: 600; margin: 16px 0 4px; }
+  body { font: 14px/1.45 "Segoe UI", system-ui, sans-serif; margin: 0; padding: 20px 24px 28px; background: #f4f2ee; color: #23212b; }
+  h1 { font-size: 20px; margin: 0 0 14px; }
+  label.field, legend { display: block; font-weight: 600; margin: 16px 0 4px; padding: 0; }
+  fieldset { border: 0; padding: 0; margin: 0; }
   p.hint { margin: 0 0 6px; color: #5d5a68; font-size: 13px; }
-  input, textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #b9b5c4; border-radius: 6px; font: inherit; background: #fff; }
-  textarea { height: 96px; resize: vertical; }
+  input[type=text], input[type=password], textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #b9b5c4; border-radius: 6px; font: inherit; background: #fff; }
+  textarea { height: 80px; resize: vertical; }
+  .choice { display: flex; gap: 8px; align-items: baseline; margin: 5px 0; }
+  .choice span { color: #5d5a68; font-size: 13px; }
+  .box { background: #ebe7df; border-radius: 8px; padding: 10px 12px; margin-top: 8px; font-size: 13px; }
+  .box b { font-size: 15px; user-select: all; }
+  .warn { color: #9a3412; font-weight: 600; }
   .row { display: flex; gap: 10px; align-items: center; margin-top: 20px; }
   button { font: inherit; padding: 8px 16px; border-radius: 6px; border: 1px solid #23212b; background: #23212b; color: #fff; cursor: pointer; }
   button.plain { background: transparent; color: #23212b; }
   #status { color: #2c6b3f; font-weight: 600; }
+  #status.warn { color: #9a3412; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
   <h1>Trinket settings</h1>
 
-  <label for="userName">Your name</label>
+  <label class="field" for="userName">Your name</label>
   <p class="hint">What Trinket calls you, and how he signs his notes.</p>
-  <input id="userName" maxlength="40">
+  <input id="userName" type="text" maxlength="40">
 
-  <label for="apiKey">Trinket's key</label>
-  <p class="hint">An Anthropic API key from console.anthropic.com. It lets him think. It is saved on this computer only.</p>
-  <input id="apiKey" type="password" autocomplete="off" spellcheck="false">
+  <fieldset>
+    <legend>Where Trinket's nest is</legend>
+    <p class="hint">There is one Trinket. His nest holds his memory; he flies from it to every connected computer.</p>
+    <label class="choice"><input type="radio" name="mode" value="solo"> <div>Only this computer <span>(nobody else connects)</span></div></label>
+    <label class="choice"><input type="radio" name="mode" value="nest"> <div>This computer is his nest <span>(leave it switched on; others connect to it)</span></div></label>
+    <label class="choice"><input type="radio" name="mode" value="perch"> <div>His nest is on another computer</div></label>
+  </fieldset>
 
-  <label for="ignore">Programs he should never ask about</label>
-  <p class="hint">One program name per line, for example <b>chrome</b> or <b>KeePass</b>.</p>
+  <div id="nestPart">
+    <div class="box" id="share"></div>
+  </div>
+
+  <div id="perchPart">
+    <label class="field" for="nestAddress">Nest address</label>
+    <p class="hint">The numbers shown in Settings on the nest computer, for example 192.168.1.20</p>
+    <input id="nestAddress" type="text" spellcheck="false">
+  </div>
+
+  <div id="passwordPart">
+    <label class="field" for="flockPassword">Flock password</label>
+    <p class="hint" id="passwordHint"></p>
+    <input id="flockPassword" type="password" autocomplete="off" spellcheck="false">
+  </div>
+
+  <div id="keyPart">
+    <label class="field" for="apiKey">Trinket's key</label>
+    <p class="hint">An Anthropic API key from console.anthropic.com. It lets him think. Only the nest needs it.</p>
+    <input id="apiKey" type="password" autocomplete="off" spellcheck="false">
+  </div>
+
+  <label class="field" for="ignore">Programs he should never know about</label>
+  <p class="hint">One program name per line, for example <b>chrome</b>. These never leave this computer.</p>
   <textarea id="ignore" spellcheck="false"></textarea>
+
+  <label class="choice" style="margin-top:14px"><input type="checkbox" id="autoStart"> <div>Start Trinket when Windows starts</div></label>
 
   <div class="row">
     <button id="save">Save</button>

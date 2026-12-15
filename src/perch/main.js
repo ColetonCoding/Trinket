@@ -1,11 +1,20 @@
-// The Perch: draws Trinket on the desktop and connects him to his brain.
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, safeStorage, nativeImage } = require('electron');
+// The Perch: draws Trinket on the desktop of this computer.
+//
+// Where his brain runs depends on the "mode" chosen in Settings:
+//   solo   his nest is on this computer and nobody else connects (the default)
+//   nest   his nest is on this computer and other computers connect to it
+//   perch  his nest is on another computer; this one only shows him when he visits
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, safeStorage, nativeImage, powerMonitor } = require('electron');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { Stash } = require('../brain/stash');
 const { Brain } = require('../brain/brain');
 const { createLlm } = require('../brain/llm');
+const { Nest } = require('../nest/nest');
+const { serveNest, DEFAULT_PORT } = require('../nest/server');
+const { connectToNest } = require('./remote');
 const { watchFocus } = require('./focus');
 
 const FAKE = process.env.TRINKET_FAKE === '1'; // development only: no Claude, pretend focus changes
@@ -15,19 +24,30 @@ const HEIGHT = 440;
 let overlay = null;
 let settingsWindow = null;
 let tray = null;
-let brain = null;
 let watcher = null;
-let backTimer = null;
+let brain = null; // only in solo and nest mode
+let nest = null;
+let server = null;
+let link = null; // how this computer talks to the nest, wherever it is
+let ignore = new Set();
+const status = { here: false, at: null, shooUntil: 0, link: 'connected', serverError: '' };
 
 const configFile = () => path.join(app.getPath('userData'), 'config.json');
 const nestDir = () => path.join(app.getPath('userData'), 'nest');
 
 function loadConfig() {
+  let c = {};
   try {
-    return JSON.parse(fs.readFileSync(configFile(), 'utf8'));
+    c = JSON.parse(fs.readFileSync(configFile(), 'utf8'));
   } catch {
-    return {};
+    /* first run */
   }
+  if (!['solo', 'nest', 'perch'].includes(c.mode)) c.mode = 'solo';
+  if (!c.deviceId) {
+    c.deviceId = crypto.randomUUID();
+    saveConfig(c);
+  }
+  return c;
 }
 
 function saveConfig(config) {
@@ -35,44 +55,61 @@ function saveConfig(config) {
   fs.writeFileSync(configFile(), JSON.stringify(config, null, 2));
 }
 
-function readKey(config) {
-  if (!config.apiKey) return '';
+function unseal(value) {
+  if (!value) return '';
   try {
-    if (config.apiKey.startsWith('enc:')) return safeStorage.decryptString(Buffer.from(config.apiKey.slice(4), 'base64'));
-    return config.apiKey;
+    if (value.startsWith('enc:')) return safeStorage.decryptString(Buffer.from(value.slice(4), 'base64'));
+    return value;
   } catch {
     return '';
   }
 }
 
-function storeKey(key) {
-  if (safeStorage.isEncryptionAvailable()) return 'enc:' + safeStorage.encryptString(key).toString('base64');
-  return key;
+function seal(value) {
+  if (safeStorage.isEncryptionAvailable()) return 'enc:' + safeStorage.encryptString(value).toString('base64');
+  return value;
 }
+
+const userNameOf = (config) => config.userName || os.userInfo().username;
 
 function makeLlm(config) {
   if (FAKE) {
     let n = 0;
     return {
-      async say() { n += 1; return n === 1 ? 'Ooh, what is this shiny thing you have open? I have never seen it before!' : 'Caw! I will remember that.'; },
+      async say() { n += 1; return n % 2 === 1 ? 'Ooh, what is this shiny thing you have open? I have never seen it before!' : 'Caw! I will remember that.'; },
       async file() { return { subjects: [{ slug: 'escape-from-tarkov', name: 'Escape from Tarkov', summary: 'A game.', facts: ['It is a game about escaping.'], is_the_focused_program: true }] }; },
     };
   }
-  const apiKey = readKey(config);
+  const apiKey = unseal(config.apiKey);
   return apiKey ? createLlm({ apiKey }) : null;
 }
 
-function send(type, data = {}) {
-  if (overlay && !overlay.isDestroyed()) overlay.webContents.send('trinket', { type, ...data });
+function localAddresses() {
+  const list = [];
+  for (const addresses of Object.values(os.networkInterfaces())) {
+    for (const a of addresses || []) if (a.family === 'IPv4' && !a.internal) list.push(a.address);
+  }
+  return list;
+}
+
+// ---- the window he is drawn in ------------------------------------------------------
+
+function send(event) {
+  if (overlay && !overlay.isDestroyed()) overlay.webContents.send('trinket', event);
+}
+
+// Bottom-right corner of the main screen, standing on top of the taskbar.
+function place() {
+  if (!overlay || overlay.isDestroyed()) return;
+  const area = screen.getPrimaryDisplay().workArea;
+  overlay.setBounds({ x: area.x + area.width - WIDTH - 8, y: area.y + area.height - HEIGHT, width: WIDTH, height: HEIGHT });
+  overlay.setAlwaysOnTop(true, 'screen-saver');
 }
 
 function createOverlay() {
-  const area = screen.getPrimaryDisplay().workArea;
   overlay = new BrowserWindow({
     width: WIDTH,
     height: HEIGHT,
-    x: area.x + area.width - WIDTH - 8,
-    y: area.y + area.height - HEIGHT,
     transparent: true,
     frame: false,
     resizable: false,
@@ -85,17 +122,22 @@ function createOverlay() {
     show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
-  overlay.setAlwaysOnTop(true, 'screen-saver');
   overlay.setIgnoreMouseEvents(true, { forward: true }); // clicks pass through except on Trinket himself
   overlay.loadFile(path.join(__dirname, 'index.html'));
-  overlay.once('ready-to-show', () => overlay.showInactive());
+  overlay.once('ready-to-show', () => {
+    place();
+    overlay.showInactive();
+  });
+  // The taskbar can move, resize or hide, and screens come and go: keep him standing on it.
+  for (const event of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(event, place);
+  setInterval(place, 15000);
 }
 
 function openSettings() {
   if (settingsWindow && !settingsWindow.isDestroyed()) return settingsWindow.focus();
   settingsWindow = new BrowserWindow({
-    width: 480,
-    height: 640,
+    width: 500,
+    height: 760,
     title: 'Trinket settings',
     autoHideMenuBar: true,
     icon: path.join(__dirname, '../../assets/icon.png'),
@@ -104,104 +146,189 @@ function openSettings() {
   settingsWindow.loadFile(path.join(__dirname, 'settings.html'));
 }
 
-function shoo(minutes) {
-  brain.shoo(minutes);
-  refreshTray();
-}
+// ---- the icon near the clock --------------------------------------------------------
 
 function refreshTray() {
   if (!tray) return;
-  const away = brain.awayUntil();
-  clearTimeout(backTimer);
-  if (away) backTimer = setTimeout(() => shoo(0), Math.max(1000, away - Date.now()));
-  const until = away ? new Date(away).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
-  tray.setToolTip(away ? `Trinket is away until ${until}` : 'Trinket');
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: 'Talk to Trinket', enabled: !away, click: () => brain.poke() },
-      away
-        ? { label: `Call Trinket back (away until ${until})`, click: () => shoo(0) }
-        : {
-            label: 'Shoo Trinket away',
-            submenu: [
-              { label: 'For 30 minutes', click: () => shoo(30) },
-              { label: 'For 1 hour', click: () => shoo(60) },
-              { label: 'For 4 hours', click: () => shoo(240) },
-            ],
-          },
-      { type: 'separator' },
-      { label: "Open Trinket's stash", click: () => shell.openPath(path.join(nestDir(), 'stash')) },
-      { label: 'Settings', click: openSettings },
-      { type: 'separator' },
-      { label: 'Quit', click: () => app.quit() },
-    ])
-  );
+  const config = loadConfig();
+  const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const offline = config.mode === 'perch' && status.link !== 'connected';
+  const problems = { lost: 'Cannot reach the nest', denied: 'The nest did not accept the flock password', unset: 'No nest address set' };
+
+  let tip = 'Trinket';
+  if (offline) tip = `Trinket: ${problems[status.link] || 'not connected'}`;
+  else if (status.here) tip = 'Trinket is here';
+  else if (status.shooUntil) tip = `Trinket is staying away until ${clock(status.shooUntil)}`;
+  else if (status.at) tip = `Trinket is visiting ${status.at}`;
+  else tip = 'Trinket is at his nest';
+  tray.setToolTip(tip);
+
+  const items = [];
+  if (offline) {
+    items.push({ label: problems[status.link] || 'Not connected', enabled: false });
+  } else if (status.here) {
+    items.push({ label: 'Talk to Trinket', click: () => link.poke() });
+  } else {
+    items.push({ label: status.at ? `Call Trinket over (he is visiting ${status.at})` : 'Call Trinket over', click: () => link.poke() });
+  }
+  if (!offline) {
+    if (status.shooUntil) items.push({ label: `Let Trinket come back (away until ${clock(status.shooUntil)})`, click: () => link.shoo(0) });
+    else {
+      items.push({
+        label: 'Keep Trinket away from this computer',
+        submenu: [
+          { label: 'For 30 minutes', click: () => link.shoo(30) },
+          { label: 'For 1 hour', click: () => link.shoo(60) },
+          { label: 'For 4 hours', click: () => link.shoo(240) },
+        ],
+      });
+    }
+  }
+  items.push({ type: 'separator' });
+  if (config.mode !== 'perch') items.push({ label: "Open Trinket's stash", click: () => shell.openPath(path.join(nestDir(), 'stash')) });
+  items.push({ label: 'Settings', click: openSettings });
+  items.push({ type: 'separator' });
+  items.push({ label: 'Quit', click: () => app.quit() });
+  tray.setContextMenu(Menu.buildFromTemplate(items));
+}
+
+// Everything the nest tells this computer arrives here.
+function onNestEvent(event) {
+  if (event.type === 'where') {
+    status.here = !!event.here;
+    status.at = event.at || null;
+    status.shooUntil = event.shooUntil || 0;
+    refreshTray();
+  } else if (event.type === 'link') {
+    status.link = event.state;
+    refreshTray();
+  } else {
+    send(event);
+  }
+}
+
+// ---- starting up --------------------------------------------------------------------
+
+function connect(config) {
+  const me = { id: config.deviceId, name: userNameOf(config) };
+  if (config.mode === 'perch') {
+    link = connectToNest({ address: config.nestAddress, password: unseal(config.flockPassword), ...me, onEvent: onNestEvent });
+    return;
+  }
+  const stash = new Stash(nestDir());
+  brain = new Brain({ stash, llm: makeLlm(config), options: FAKE ? { settleMs: 1500 } : {} });
+  brain.on('problem', (d) => console.error('Trinket problem:', d.why, d.error && d.error.message));
+  nest = new Nest({ brain, stash });
+  if (config.mode === 'nest') {
+    server = serveNest({
+      nest,
+      password: unseal(config.flockPassword),
+      port: DEFAULT_PORT,
+      onError: (e) => {
+        status.serverError = e.code === 'EADDRINUSE' ? 'Another program is already using his network port.' : e.message;
+        console.error('nest server:', e.message);
+      },
+    });
+  }
+  link = nest.join({ ...me, send: onNestEvent });
 }
 
 function start() {
   const config = loadConfig();
-  const stash = new Stash(nestDir());
-  brain = new Brain({
-    stash,
-    llm: makeLlm(config),
-    userName: config.userName || os.userInfo().username,
-    ignore: config.ignore || [],
-    options: FAKE ? { settleMs: 1500 } : {},
-  });
+  ignore = new Set((config.ignore || []).map((s) => s.toLowerCase()));
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: config.autoStart !== false });
 
-  brain.on('thinking', () => send('thinking'));
-  brain.on('speak', (d) => send('speak', d));
-  brain.on('hide', () => send('hide'));
-  brain.on('stashed', (d) => send('stashed', d));
-  brain.on('away', (d) => send('away', { on: d.until > Date.now() }));
-  brain.on('problem', (d) => console.error('Trinket problem:', d.why, d.error && d.error.message));
-
-  ipcMain.on('say', (_e, text) => brain.userSaid(text));
-  ipcMain.on('dismiss', () => brain.dismiss());
-  ipcMain.on('poke', () => brain.poke());
+  ipcMain.on('say', (_e, text) => link.say(String(text).slice(0, 500)));
+  ipcMain.on('dismiss', () => link.dismiss());
+  ipcMain.on('poke', () => link.poke());
   ipcMain.on('capture', (_e, on) => {
     if (overlay && !overlay.isDestroyed()) overlay.setIgnoreMouseEvents(!on, { forward: true });
   });
-  ipcMain.handle('ready', () => ({ away: brain.awayUntil() > 0, hasKey: !!brain.llm }));
+  ipcMain.handle('ready', () => ({ away: !status.here }));
 
   ipcMain.handle('settings:get', () => {
     const c = loadConfig();
-    return { userName: c.userName || os.userInfo().username, hasKey: !!readKey(c), ignore: (c.ignore || []).join('\n') };
+    return {
+      mode: c.mode,
+      userName: userNameOf(c),
+      hasKey: !!unseal(c.apiKey),
+      hasPassword: !!unseal(c.flockPassword),
+      nestAddress: c.nestAddress || '',
+      ignore: (c.ignore || []).join('\n'),
+      autoStart: c.autoStart !== false,
+      addresses: localAddresses(),
+      port: DEFAULT_PORT,
+      serverError: status.serverError,
+    };
   });
   ipcMain.handle('settings:save', (_e, values) => {
     const c = loadConfig();
-    c.userName = String(values.userName || '').trim() || os.userInfo().username;
+    const before = JSON.stringify([c.mode, c.nestAddress, c.flockPassword]);
+    c.mode = ['solo', 'nest', 'perch'].includes(values.mode) ? values.mode : 'solo';
+    c.userName = String(values.userName || '').trim().slice(0, 40) || os.userInfo().username;
     c.ignore = String(values.ignore || '').split(/[\n,]/).map((s) => s.trim().replace(/\.exe$/i, '')).filter(Boolean);
+    c.nestAddress = String(values.nestAddress || '').trim().slice(0, 200);
+    c.autoStart = !!values.autoStart;
     const key = String(values.apiKey || '').trim();
-    if (key) c.apiKey = storeKey(key);
+    if (key) c.apiKey = seal(key);
+    const password = String(values.flockPassword || '').trim();
+    if (password) c.flockPassword = seal(password);
     saveConfig(c);
-    brain.configure({ llm: makeLlm(c), userName: c.userName, ignore: c.ignore });
-    return { ok: true, hasKey: !!readKey(c) };
+
+    if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: c.autoStart });
+    if (before !== JSON.stringify([c.mode, c.nestAddress, c.flockPassword])) {
+      // Where his nest is has changed: start again from scratch.
+      setTimeout(() => {
+        app.relaunch();
+        app.exit(0);
+      }, 600);
+      return { ok: true, restarting: true };
+    }
+    ignore = new Set(c.ignore.map((s) => s.toLowerCase()));
+    if (brain) brain.configure({ llm: makeLlm(c) });
+    link.rename(c.userName);
+    return { ok: true, hasKey: !!unseal(c.apiKey) };
   });
   ipcMain.on('settings:stash', () => shell.openPath(path.join(nestDir(), 'stash')));
 
   createOverlay();
-
   const icon = nativeImage.createFromPath(path.join(__dirname, '../../assets/icon.png')).resize({ width: 16, height: 16 });
   tray = new Tray(icon);
-  tray.on('click', () => brain.poke());
+  tray.on('click', () => link.poke());
+
+  connect(config);
   refreshTray();
 
-  watcher = watchFocus({
-    dir: app.getPath('userData'),
-    onFocus: (focus) => brain.focusChanged(focus),
-    onError: (e) => console.error('focus watcher:', e.message),
-  });
+  // Programs on the ignore list are never reported, not even to the nest.
+  const report = (focus) => {
+    if (!ignore.has(String(focus.exe || '').toLowerCase())) link.focus(focus);
+  };
+  watcher = watchFocus({ dir: app.getPath('userData'), onFocus: report, onError: (e) => console.error('focus watcher:', e.message) });
+  // Let the nest know when someone is actually at this computer.
+  setInterval(() => {
+    if (powerMonitor.getSystemIdleTime() < 90) link.active();
+  }, 30000);
 
-  if (FAKE) setTimeout(() => brain.focusChanged({ exe: 'EscapeFromTarkov', title: 'EscapeFromTarkov', desc: '' }), 1000);
-  if (!brain.llm) openSettings();
+  if (FAKE) {
+    const fake = process.env.TRINKET_FAKE_FOCUS || 'EscapeFromTarkov';
+    setTimeout(() => report({ exe: fake, title: fake, desc: '' }), 1000);
+    setInterval(() => link.active(), 2000);
+  }
+  const needsKey = config.mode !== 'perch' && !brain.llm;
+  const needsNest = config.mode === 'perch' && !config.nestAddress;
+  if (needsKey || needsNest) openSettings();
 }
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => brain && brain.poke());
+  app.on('second-instance', () => link && link.poke());
   app.whenReady().then(start);
   app.on('window-all-closed', () => {}); // he lives in the tray; closing Settings must not quit him
-  app.on('before-quit', () => watcher && watcher.stop());
+  app.on('before-quit', () => {
+    if (watcher) watcher.stop();
+    if (link) link.leave();
+    if (nest) nest.stop();
+    if (server) server.close();
+  });
 }

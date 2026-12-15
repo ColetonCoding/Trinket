@@ -20,9 +20,10 @@ function setup(extra = {}) {
     },
   };
   let clock = 1_000_000_000;
-  const brain = new Brain({ stash, llm, userName: 'Sam', options: { settleMs: 5, idleEndMs: 5000, now: () => clock, random: () => 0, ...extra } });
+  const brain = new Brain({ stash, llm, options: { settleMs: 5, idleEndMs: 5000, now: () => clock, random: () => 0, ...extra } });
+  brain.arrive({ name: 'Sam' });
   const events = [];
-  for (const e of ['thinking', 'speak', 'hide', 'stashed', 'away']) brain.on(e, (d) => events.push([e, d]));
+  for (const e of ['thinking', 'speak', 'hide', 'stashed']) brain.on(e, (d) => events.push([e, d]));
   return { root, stash, llm, calls, brain, events, tick: (ms) => { clock += ms; } };
 }
 
@@ -62,30 +63,40 @@ test('asks about an unknown program, files the answer, and remembers it', async 
   assert.match(t.calls.say[2].system, /Sam says you have to escape/);
 });
 
-test('stays quiet during cooldown, when shooed, for ignored and boring programs', async () => {
+test('stays quiet for boring programs, during cooldown, and when he is not there', async () => {
   const t = setup();
-  t.brain.configure({ ignore: ['Chrome'] });
-  t.brain.focusChanged({ exe: 'chrome', title: 'Bank' });
   t.brain.focusChanged({ exe: 'explorer', title: '' });
   await wait(30);
   assert.equal(t.calls.say.length, 0);
 
-  t.brain.shoo(60);
+  t.brain.leave();
   t.brain.focusChanged(tarkov);
+  t.brain.poke();
+  await t.brain.userSaid('hello?');
   await wait(30);
   assert.equal(t.calls.say.length, 0);
-  assert.ok(t.brain.awayUntil() > 0);
 
-  t.brain.shoo(0);
-  t.brain.focusChanged(tarkov);
+  // He lands while the program is already open, and asks about it.
+  t.brain.arrive({ name: 'Riley', focus: tarkov });
   await wait(30);
   assert.equal(t.calls.say.length, 1);
+  assert.match(t.calls.say[0].messages[0].content, /Riley has a program open/);
   t.brain.dismiss();
 
   // Just spoke: a different unknown program does not make him pop up again yet.
   t.brain.focusChanged({ exe: 'blender', title: 'Blender' });
   await wait(30);
   assert.equal(t.calls.say.length, 1);
+});
+
+test('he is told to know only crow things and his stash', async () => {
+  const t = setup();
+  t.brain.poke();
+  await t.brain.userSaid('what is minecraft?');
+  assert.match(t.calls.say[0].system, /knows nothing else about the human world/);
+  assert.match(t.calls.say[0].system, /asks to be taught/);
+  t.brain.dismiss();
+  await t.brain.filing;
 });
 
 test('gives up on a program after being ignored twice', async () => {

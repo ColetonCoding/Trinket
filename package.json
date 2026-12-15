@@ -13,7 +13,8 @@
     "dist": "electron-builder --win --publish never"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.21.0"
+    "@anthropic-ai/sdk": "^1.21.0",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "electron": "^45.7.0",
@@ -22,8 +23,21 @@
   "build": {
     "appId": "com.coletoncoding.trinket",
     "productName": "Trinket",
-    "files": ["src/**/*", "assets/**/*", "package.json"],
-    "win": { "target": ["nsis"], "icon": "assets/icon.png" },
-    "nsis": { "oneClick": true, "perMachine": false, "artifactName": "Trinket-Setup.exe" }
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Trinket-Setup.exe"
+    }
   }
 }
