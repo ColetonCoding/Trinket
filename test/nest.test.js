@@ -8,6 +8,8 @@ const { Brain } = require('../src/brain/brain');
 const { Nest, sentAway } = require('../src/nest/nest');
 const { serveNest } = require('../src/nest/server');
 const { connectToNest } = require('../src/perch/remote');
+const { session, newNonce } = require('../src/nest/seal');
+const WebSocket = require('ws');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (check, ms = 3000) => {
@@ -266,4 +268,64 @@ test('which words send him away, and for how long', () => {
   assert.equal(sentAway('go away for 45 minutes'), 45);
   assert.equal(sentAway('It is a game where you escape with loot'), 0);
   assert.equal(sentAway('In this game you leave the map before the timer ends, otherwise you lose everything'), 0);
+});
+
+test('the line between computers is encrypted, ordered and tamper-proof', () => {
+  const a = newNonce();
+  const b = newNonce();
+  const nest = session('four random shiny words', a, b, 'nest');
+  const perch = session('four random shiny words', a, b, 'perch');
+  const first = perch.seal({ type: 'say', text: 'the secret plan' });
+  const second = perch.seal({ type: 'say', text: 'part two' });
+  assert.equal(first.includes('secret'), false);
+  assert.deepEqual(nest.open(first), { type: 'say', text: 'the secret plan' });
+  assert.equal(nest.open(first), null); // the same message played back is refused
+
+  const fresh = session('four random shiny words', a, b, 'nest');
+  const copy = Buffer.from(first);
+  copy[3] ^= 1;
+  assert.equal(fresh.open(copy), null); // changed on the way
+  assert.equal(session('a wrong guess', a, b, 'nest').open(first), null);
+  assert.equal(session('four random shiny words', newNonce(), b, 'nest').open(second), null); // recorded from another connection
+});
+
+test('over the network: no password on the wire, old-style logins refused, guessing locks out', async (t) => {
+  const s = setup();
+  const server = serveNest({ nest: s.nest, password: 'shiny', port: 0, maxTries: 3, lockMs: 60000 });
+  await until(() => server.address());
+  const url = `ws://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    s.nest.stop();
+    await server.close();
+  });
+
+  // What an unencrypted login used to look like: now it is simply hung up on.
+  const old = new WebSocket(url);
+  const got = [];
+  old.on('message', (raw, isBinary) => got.push(isBinary ? 'binary' : JSON.parse(raw.toString()).type));
+  old.on('open', () => old.send(JSON.stringify({ type: 'hello', id: 'x', name: 'Old', password: 'shiny' })));
+  await new Promise((r) => old.on('close', r));
+  assert.deepEqual(got, ['knock']);
+  assert.equal(s.nest.devices.size, 0);
+
+  // Three wrong passwords, then even the right one has to wait.
+  const attempt = (password) => new Promise((resolve) => {
+    const socket = new WebSocket(url);
+    let answer = 'closed';
+    socket.on('message', (raw, isBinary) => {
+      if (isBinary) { answer = 'welcome'; return socket.close(); }
+      const m = JSON.parse(raw.toString());
+      if (m.type === 'knock') {
+        const nonce = newNonce();
+        socket.send(JSON.stringify({ type: 'knock', nonce }));
+        socket.send(session(password, m.nonce, nonce, 'perch').seal({ type: 'hello', id: 'g', name: 'Guesser' }));
+      } else answer = m.type;
+    });
+    socket.on('close', () => resolve(answer));
+  });
+  assert.equal(await attempt('guess1'), 'denied');
+  assert.equal(await attempt('guess2'), 'denied');
+  assert.equal(await attempt('guess3'), 'locked');
+  assert.equal(await attempt('shiny'), 'locked');
+  assert.equal(s.nest.devices.size, 0);
 });

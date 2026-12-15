@@ -100,10 +100,18 @@ half a minute.
 
 ## Updates
 
-Trinket updates himself. Each computer checks the Releases page shortly after starting and
-every few hours after that, downloads a newer version quietly, and installs it the next time
-the computer has been idle for five minutes (or right away if you choose
-**Restart Trinket to update** in his tray menu). The tray menu shows which version is running.
+Trinket does not update himself. To update a computer, download the newest
+`Trinket-Setup.exe` from the Releases page and run it; his stash and settings are kept.
+The tray menu shows which version is running. Update the nest computer and the others
+together: versions before 0.4.9 cannot talk to newer ones.
 
-This only works while the repository is **public**, because each computer fetches the update
-without signing in to GitHub.
+## Security
+
+- The flock password never travels over the network. Everything the computers say to each
+  other is encrypted with a key made from it, so pick a long one (four random words is good).
+- After five wrong passwords from the same computer, the nest ignores it for ten minutes.
+- Anyone who has the flock password is a member of the flock: they can talk to Trinket,
+  read what he has learned, and send notes.
+- The Anthropic API key stays on the nest computer, encrypted by Windows.
+- The installer is not code-signed, which is why Windows warns about it. Only download it
+  from this repository's Releases page.

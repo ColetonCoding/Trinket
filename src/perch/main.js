@@ -41,7 +41,6 @@ const FEET = 4; // while he rides the pointer, its tip is this far above the bot
 let spot = null; // { x, y, flip }: where he was last put down, or null for his usual corner
 let carrying = null; // the timer that makes him follow the mouse
 let flight = null; // a flight across the screen that is planned or under way
-let updateReady = ''; // version of an update that has been downloaded and is waiting
 
 const configFile = () => path.join(app.getPath('userData'), 'config.json');
 const nestDir = () => path.join(app.getPath('userData'), 'nest');
@@ -196,35 +195,6 @@ function endFlight() {
   place();
 }
 
-// ---- automatic updates ----
-// New installers are published on the project's Releases page. He checks there, downloads
-// quietly, and restarts into the new version when nobody has touched the computer for a while.
-function watchForUpdates() {
-  if (!app.isPackaged) return;
-  let autoUpdater;
-  try {
-    ({ autoUpdater } = require('electron-updater'));
-  } catch {
-    return;
-  }
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.on('error', (e) => console.error('update check:', e && e.message));
-  autoUpdater.on('update-downloaded', (info) => {
-    updateReady = info.version;
-    refreshTray();
-    const quiet = setInterval(() => {
-      if (powerMonitor.getSystemIdleTime() < 300 || carrying) return;
-      clearInterval(quiet);
-      autoUpdater.quitAndInstall(true, true);
-    }, 60000);
-  });
-  installUpdateNow = () => autoUpdater.quitAndInstall(true, true);
-  const check = () => autoUpdater.checkForUpdates().catch(() => {});
-  setTimeout(check, 15000);
-  setInterval(check, 3 * 60 * 60 * 1000);
-}
-let installUpdateNow = () => {};
 
 // He hops onto the mouse pointer and rides it until he is put down with a click.
 function carry(on) {
@@ -310,7 +280,7 @@ function refreshTray() {
   const config = loadConfig();
   const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const offline = config.mode === 'perch' && status.link !== 'connected';
-  const problems = { lost: 'Cannot reach the nest', denied: 'The nest did not accept the flock password', unset: 'No nest address set' };
+  const problems = { lost: 'Cannot reach the nest', denied: 'The nest did not accept the flock password', locked: 'Too many wrong passwords. The nest will listen again in 10 minutes', unset: 'No nest address set' };
 
   let tip = 'Trinket';
   if (offline) tip = `Trinket: ${problems[status.link] || 'not connected'}`;
@@ -343,7 +313,6 @@ function refreshTray() {
     }
   }
   if (spot) items.push({ label: 'Put Trinket back in his corner', click: backToCorner });
-  if (updateReady) items.push({ label: `Restart Trinket to update to version ${updateReady}`, click: () => installUpdateNow() });
   items.push({ type: 'separator' });
   if (config.mode !== 'perch') items.push({ label: "Open Trinket's stash", click: () => shell.openPath(path.join(nestDir(), 'stash')) });
   items.push({ label: 'Settings', click: openSettings });
@@ -487,7 +456,6 @@ function start() {
     setTimeout(() => report({ exe: fake, title: fake, desc: '' }), 1000);
     setInterval(() => link.active(), 2000);
   }
-  watchForUpdates();
   const needsKey = config.mode !== 'perch' && !brain.llm;
   const needsNest = config.mode === 'perch' && !config.nestAddress;
   if (needsKey || needsNest) openSettings();
@@ -497,6 +465,13 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => link && link.poke());
+  // His windows only ever show his own pages: no browsing elsewhere, no new windows,
+  // and no camera, microphone, location or other permissions.
+  app.on('web-contents-created', (_e, contents) => {
+    contents.on('will-navigate', (event) => event.preventDefault());
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.session.setPermissionRequestHandler((_wc, _permission, allow) => allow(false));
+  });
   app.whenReady().then(start);
   app.on('window-all-closed', () => {}); // he lives in the tray; closing Settings must not quit him
   app.on('before-quit', () => {

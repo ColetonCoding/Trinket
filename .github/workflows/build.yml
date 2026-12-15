@@ -19,7 +19,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      # Every build gets a higher version number, so installed copies can tell it is newer.
+      # Every build gets its own version number, shown in his tray menu.
+      # Trinket no longer updates himself. latest.yml is still published so that copies from
+      # the short time when he did (0.4.6 to 0.4.8) move on to a version without the updater.
       - run: npm version 0.4.${{ github.run_number }} --no-git-tag-version
       - run: npm run dist
       - name: Publish the installer on the Releases page

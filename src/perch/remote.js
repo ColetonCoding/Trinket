@@ -3,6 +3,7 @@
 // line drops.
 const WebSocket = require('ws');
 const { DEFAULT_PORT } = require('../nest/server');
+const { session, newNonce, validNonce } = require('../nest/seal');
 
 function parseAddress(address) {
   let a = String(address || '').trim().replace(/^wss?:\/\//i, '').replace(/\/+$/, '');
@@ -12,7 +13,8 @@ function parseAddress(address) {
 }
 
 // onEvent(event) receives everything the nest sends, plus
-//   { type: 'link', state: 'connected' | 'lost' | 'denied' | 'unset' }
+//   { type: 'link', state: 'connected' | 'lost' | 'denied' | 'locked' | 'unset' }
+// Everything except the opening knock is encrypted with the flock password (see seal.js).
 function connectToNest({ address, password, id, name, onEvent }) {
   const url = parseAddress(address);
   let socket = null;
@@ -20,6 +22,7 @@ function connectToNest({ address, password, id, name, onEvent }) {
   let lastFocus = null;
   let retry = null;
   let state = '';
+  let line = null; // the encrypted line, once both sides have knocked
 
   const setState = (next) => {
     if (next === state) return;
@@ -28,26 +31,41 @@ function connectToNest({ address, password, id, name, onEvent }) {
   };
 
   const send = (message) => {
-    if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    if (line && socket && socket.readyState === WebSocket.OPEN) socket.send(line.seal(message));
   };
 
   const open = () => {
     if (stopped) return;
     if (!url) return setState('unset');
     socket = new WebSocket(url, { handshakeTimeout: 8000 });
-    socket.on('open', () => send({ type: 'hello', id, name, password }));
-    socket.on('message', (raw) => {
-      let event;
-      try {
-        event = JSON.parse(raw.toString());
-      } catch {
+    const mine = socket;
+    line = null;
+    socket.on('message', (raw, isBinary) => {
+      if (socket !== mine) return;
+      if (!isBinary) {
+        // Only the opening knock and a refusal ever arrive unencrypted.
+        let m = null;
+        try {
+          m = JSON.parse(raw.toString());
+        } catch {
+          return;
+        }
+        if (!m) return;
+        if (m.type === 'knock' && !line && validNonce(m.nonce)) {
+          const nonce = newNonce();
+          socket.send(JSON.stringify({ type: 'knock', nonce }));
+          line = session(password, m.nonce, nonce, 'perch');
+          send({ type: 'hello', id, name });
+        } else if ((m.type === 'denied' || m.type === 'locked') && state !== 'connected') {
+          setState(m.type);
+        }
         return;
       }
+      const event = line && line.open(raw);
+      if (!event) return socket.terminate(); // not from our nest, or tampered with
       if (event.type === 'welcome') {
         setState('connected');
         if (lastFocus) send({ type: 'focus', ...lastFocus });
-      } else if (event.type === 'denied') {
-        setState('denied');
       } else {
         onEvent(event);
       }
@@ -61,8 +79,9 @@ function connectToNest({ address, password, id, name, onEvent }) {
         onEvent({ type: 'away', on: true });
         onEvent({ type: 'where', here: false, at: null, shooUntil: 0, people: [] });
       }
-      if (state !== 'denied') setState('lost');
-      retry = setTimeout(open, state === 'denied' ? 30000 : 5000);
+      const refused = state === 'denied' || state === 'locked';
+      if (!refused) setState('lost');
+      retry = setTimeout(open, state === 'locked' ? 120000 : refused ? 30000 : 5000);
     });
   };
   open();

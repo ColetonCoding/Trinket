@@ -1,44 +1,86 @@
 // Lets other computers on the network connect to the Nest.
-// Each computer sends a hello with the flock password, then talks in small JSON messages.
-const crypto = require('crypto');
+//
+// A connection starts with each side sending a random number (a "knock"). Everything
+// after that is encrypted with a key made from the flock password and those numbers
+// (see seal.js). A computer that does not know the password cannot produce a readable
+// first message, and after a few failed tries its address is locked out for a while.
 const { WebSocketServer } = require('ws');
+const { session, newNonce, validNonce } = require('./seal');
 
 const DEFAULT_PORT = 4717;
-
-function samePassword(a, b) {
-  const ha = crypto.createHash('sha256').update(String(a)).digest();
-  const hb = crypto.createHash('sha256').update(String(b)).digest();
-  return crypto.timingSafeEqual(ha, hb);
-}
+const MINUTE = 60 * 1000;
 
 const text = (value, max) => String(value == null ? '' : value).slice(0, max);
 
-function serveNest({ nest, password, port = DEFAULT_PORT, onError }) {
-  const wss = new WebSocketServer({ port, maxPayload: 16 * 1024 });
+function serveNest({ nest, password, port = DEFAULT_PORT, onError, maxTries = 5, lockMs = 10 * MINUTE, maxWaiting = 30 }) {
+  const wss = new WebSocketServer({ port, maxPayload: 32 * 1024 });
   wss.on('error', (e) => onError && onError(e));
 
-  wss.on('connection', (socket) => {
-    let handle = null;
-    const send = (event) => socket.readyState === 1 && socket.send(JSON.stringify(event));
-    const helloTimer = setTimeout(() => !handle && socket.close(), 8000);
+  const strikes = new Map(); // address -> { count, since, lockedUntil }
+  const isLocked = (ip) => (strikes.get(ip) || {}).lockedUntil > Date.now();
+  const strike = (ip) => {
+    const now = Date.now();
+    let s = strikes.get(ip);
+    if (!s || now - s.since > lockMs) s = { count: 0, since: now, lockedUntil: 0 };
+    s.count += 1;
+    if (s.count >= maxTries) s.lockedUntil = now + lockMs;
+    strikes.set(ip, s);
+    if (strikes.size > 500) for (const [key, v] of strikes) if (v.lockedUntil < now && now - v.since > lockMs) strikes.delete(key);
+  };
+  let waiting = 0; // connections that have not proved they know the password yet
 
-    socket.on('message', (raw) => {
-      let m;
-      try {
-        m = JSON.parse(raw.toString());
-      } catch {
+  wss.on('connection', (socket, request) => {
+    const ip = (request && request.socket && request.socket.remoteAddress) || 'unknown';
+    const plain = (event) => socket.readyState === 1 && socket.send(JSON.stringify(event));
+    if (!password || isLocked(ip)) {
+      plain({ type: isLocked(ip) ? 'locked' : 'denied' });
+      return socket.close();
+    }
+    if (waiting >= maxWaiting) return socket.close();
+    waiting += 1;
+    let counted = true;
+    const admitted = () => {
+      if (counted) waiting -= 1;
+      counted = false;
+    };
+
+    let handle = null;
+    let line = null;
+    const nonce = newNonce();
+    const send = (event) => line && socket.readyState === 1 && socket.send(line.seal(event));
+    const helloTimer = setTimeout(() => !handle && socket.close(), 8000);
+    plain({ type: 'knock', nonce });
+
+    socket.on('message', (raw, isBinary) => {
+      if (!line) {
+        // The other side's knock is the only thing accepted in the clear.
+        let knock = null;
+        try {
+          knock = isBinary ? null : JSON.parse(raw.toString());
+        } catch {
+          /* not a knock */
+        }
+        if (!knock || knock.type !== 'knock' || !validNonce(knock.nonce)) return socket.close();
+        line = session(password, nonce, knock.nonce, 'nest');
         return;
       }
-      if (!m || typeof m !== 'object') return;
+
+      const m = isBinary ? line.open(raw) : null;
+      if (!m) {
+        // Unreadable: the wrong password, or someone meddling with the connection.
+        if (!handle) {
+          strike(ip);
+          plain({ type: isLocked(ip) ? 'locked' : 'denied' });
+        }
+        return socket.close();
+      }
 
       if (!handle) {
-        if (m.type !== 'hello') return;
-        if (!password || !samePassword(m.password, password)) {
-          send({ type: 'denied' });
-          return socket.close();
-        }
+        if (m.type !== 'hello') return socket.close();
         const id = text(m.id, 64);
         if (!id) return socket.close();
+        strikes.delete(ip);
+        admitted();
         handle = nest.join({ id, name: text(m.name, 40), send });
         send({ type: 'welcome' });
         return;
@@ -59,6 +101,7 @@ function serveNest({ nest, password, port = DEFAULT_PORT, onError }) {
 
     socket.on('close', () => {
       clearTimeout(helloTimer);
+      admitted();
       if (handle) handle.leave();
     });
     socket.on('error', () => {});
