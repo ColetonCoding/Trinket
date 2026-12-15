@@ -35,8 +35,9 @@ const status = { here: false, at: null, shooUntil: 0, people: [], link: 'connect
 // Where the crow stands inside his window. The window is bigger than he is, to leave
 // room for his speech bubble; normally he is at its bottom-right, or bottom-left when
 // "flipped" because he has been put down near the left edge of the screen.
-const CROW_X = 329; // centre of the crow from the window's left edge (71 when flipped)
+const CROW_X = 313; // centre of the crow from the window's left edge (87 when flipped)
 const CROW_FLIPPED_X = WIDTH - CROW_X;
+const FEET = 4; // while he rides the pointer, its tip is this far above the bottom of his feet
 let spot = null; // { x, y, flip }: where he was last put down, or null for his usual corner
 let carrying = null; // the timer that makes him follow the mouse
 
@@ -136,7 +137,7 @@ function carry(on) {
     const flipped = !!(spot && spot.flip);
     carrying = setInterval(() => {
       const p = screen.getCursorScreenPoint();
-      overlay.setBounds({ x: p.x - (flipped ? CROW_FLIPPED_X : CROW_X), y: p.y - HEIGHT + 12, width: WIDTH, height: HEIGHT });
+      overlay.setBounds({ x: p.x - (flipped ? CROW_FLIPPED_X : CROW_X), y: p.y - HEIGHT + FEET, width: WIDTH, height: HEIGHT });
     }, 16);
     return;
   }
@@ -149,7 +150,7 @@ function carry(on) {
   const flip = p.x - CROW_X < area.x; // too close to the left edge: he turns around
   let x = p.x - (flip ? CROW_FLIPPED_X : CROW_X);
   x = Math.max(area.x, Math.min(area.x + area.width - WIDTH, x));
-  const y = Math.max(area.y, Math.min(area.y + area.height - HEIGHT, p.y - HEIGHT + 12));
+  const y = Math.max(area.y, Math.min(area.y + area.height - HEIGHT, p.y - HEIGHT + FEET));
   spot = { x, y, flip };
   const config = loadConfig();
   config.spot = spot;

@@ -45,6 +45,85 @@ function talk(words) {
   poseTimer = setTimeout(() => setPose('interested'), Math.min(3200, 700 + words.length * 30));
 }
 
+// ---- action frames: flying, holding mail, jumping onto the pointer, riding it ----
+const action = $('action');
+const ACTIONS = ['fly1', 'fly2', 'fly3', 'fly4', 'mail-fly1', 'mail-fly2', 'mail-fly3', 'mail-fly4', 'crouch', 'jump', 'ride', 'stand-mail'];
+for (const name of ACTIONS) new Image().src = `../../assets/crow/${name}.png`;
+const FLIGHT_MS = 900; // matches the CSS transition on #crow
+const FLAP_MS = 90;
+let flapTimer = null;
+let flightTimer = null;
+let arriving = false; // he is in the air on his way in
+let waiting = []; // things to show once he has landed
+let hasLetter = false; // there is a note in his beak
+
+// Show one action frame instead of his standing face, or go back to the face with null.
+function setAction(name, reverse) {
+  clearInterval(flapTimer);
+  if (!name) {
+    action.hidden = true;
+    pose.hidden = false;
+    return;
+  }
+  action.src = `../../assets/crow/${name}.png`;
+  action.classList.toggle('reverse', !!reverse);
+  action.hidden = false;
+  pose.hidden = true;
+}
+
+// Flap through the four flight frames. `reverse` faces him the way he is leaving.
+function flap(reverse) {
+  const prefix = hasLetter ? 'mail-fly' : 'fly';
+  let frame = 0;
+  setAction(`${prefix}1`, reverse);
+  flapTimer = setInterval(() => {
+    frame = (frame + 1) % 4;
+    action.src = `../../assets/crow/${hasLetter ? 'mail-fly' : 'fly'}${frame + 1}.png`;
+  }, FLAP_MS);
+}
+
+function rest() {
+  setAction(hasLetter ? 'stand-mail' : null);
+}
+
+function flyOff() {
+  clearTimeout(flightTimer);
+  arriving = false;
+  waiting = [];
+  const go = () => {
+    crow.classList.add('flying', 'away');
+    flap(true);
+    flightTimer = setTimeout(() => {
+      crow.classList.remove('flying');
+      hasLetter = false;
+      setAction(null);
+    }, FLIGHT_MS);
+  };
+  // With a note in his beak he stands a moment so you can see he has it.
+  if (hasLetter) {
+    setAction('stand-mail');
+    flightTimer = setTimeout(go, 550);
+  } else go();
+}
+
+function flyIn() {
+  clearTimeout(flightTimer);
+  arriving = true;
+  crow.classList.add('flying');
+  crow.classList.remove('away', 'instant');
+  flap(false);
+  flightTimer = setTimeout(() => {
+    arriving = false;
+    crow.classList.remove('flying');
+    rest();
+    setPose('interested');
+    hop();
+    const queue = waiting;
+    waiting = [];
+    for (const event of queue) show(event);
+  }, FLIGHT_MS);
+}
+
 function hop() {
   crow.classList.remove('hop');
   void crow.getBoundingClientRect();
@@ -136,7 +215,8 @@ $('noteText').addEventListener('keydown', (e) => {
 function finishLetter(andReplyTo) {
   if (openLetter) window.trinket.noteRead(openLetter.id);
   openLetter = null;
-  $('letter').hidden = true;
+  hasLetter = false;
+  rest();
   hideBubble();
   if (andReplyTo) openComposer(andReplyTo);
 }
@@ -147,7 +227,11 @@ $('letterReply').addEventListener('click', () => finishLetter(openLetter && open
 function show(event) {
   if (event.type === 'people') return refreshPeople();
   if (event.type === 'flip') return document.body.classList.toggle('flip', !!event.on);
-  if (event.type === 'letter') { $('letter').hidden = !event.on; return; }
+  if (event.type === 'letter') {
+    hasLetter = !!event.on;
+    if (!arriving && !crow.classList.contains('away') && !carried) rest();
+    return;
+  }
   if (event.type === 'notice') return showChip(event.text, 7000);
   if (event.type === 'compose') return openComposer();
   if (event.type === 'stashed') {
@@ -157,19 +241,26 @@ function show(event) {
   }
   if (event.type === 'away') {
     if (event.on) {
+      if (carried) putDown();
       if (view !== 'none') hideBubble();
       openLetter = null;
-      setPose('startled');
+      if (!crow.classList.contains('away')) flyOff();
     } else {
-      $('letter').hidden = true;
-      setPose('interested');
+      hasLetter = false;
       refreshPeople();
+      if (crow.classList.contains('away')) flyIn();
     }
-    return crow.classList.toggle('away', event.on);
+    return;
+  }
+  if (arriving && ['note', 'speak', 'thinking', 'hide'].includes(event.type)) {
+    // He is still in the air: show it when he lands. A note means he flies in carrying it.
+    if (event.type === 'note') hasLetter = true;
+    return waiting.push(event);
   }
   if (event.type === 'note') {
     openLetter = event;
-    $('letter').hidden = false;
+    hasLetter = true;
+    rest();
     $('letterFrom').textContent = `A note from ${event.from}:`;
     $('letterText').textContent = event.text;
     clearTimeout(autoHide);
@@ -181,6 +272,7 @@ function show(event) {
   if (view === 'composer') return; // he waits quietly while a note is being written
 
   clearTimeout(autoHide);
+  if (!carried && !hasLetter) setAction(null);
   if (event.type === 'thinking') {
     setPose('suspicious');
     if (view !== 'speech') {
@@ -203,8 +295,11 @@ function show(event) {
     if (event.noReply) autoHide = setTimeout(hideBubble, 12000);
     else if (document.hasFocus()) input.focus();
   } else if (event.type === 'hide') {
-    openLetter = null;
-    $('letter').hidden = true;
+    if (openLetter) {
+      openLetter = null;
+      hasLetter = false;
+      rest();
+    }
     hideBubble();
   }
 }
@@ -222,19 +317,36 @@ function stopHoverTimers() {
   clearTimeout(hopOnTimer);
 }
 
+let jumping = false;
+
+// He crouches, jumps, and lands on the pointer.
 function pickUp() {
-  if (view !== 'none' || crow.classList.contains('away')) return;
-  carried = true;
-  setCapture(true);
-  crow.classList.add('carried');
-  setPose('delighted');
-  window.trinket.carry(true);
+  if (view !== 'none' || crow.classList.contains('away') || arriving || hasLetter || jumping) return;
+  jumping = true;
+  setAction('crouch');
+  setTimeout(() => {
+    if (!jumping) return;
+    setAction('jump');
+    crow.classList.add('leap');
+  }, 320);
+  setTimeout(() => {
+    crow.classList.remove('leap');
+    if (!jumping) return;
+    jumping = false;
+    if (view !== 'none' || crow.classList.contains('away')) return setAction(null);
+    carried = true;
+    setCapture(true);
+    crow.classList.add('carried');
+    setAction('ride');
+    window.trinket.carry(true);
+  }, 320 + 480);
 }
 
 function putDown() {
   carried = false;
   crow.classList.remove('carried');
   window.trinket.carry(false);
+  setAction(null);
   setPose('interested');
   hop();
 }
@@ -249,7 +361,7 @@ crow.addEventListener('mouseenter', () => {
 });
 
 crow.addEventListener('mouseleave', () => {
-  if (carried) return;
+  if (carried || jumping) return;
   stopHoverTimers();
   if (view === 'none' && !asleep) setPose('interested');
 });
@@ -257,6 +369,7 @@ crow.addEventListener('mouseleave', () => {
 crow.addEventListener('click', () => {
   stopHoverTimers();
   if (carried) return putDown();
+  if (jumping) return;
   if (view === 'none') window.trinket.poke();
   else if (view === 'speech') input.focus();
 });
@@ -281,7 +394,7 @@ input.addEventListener('keydown', (e) => {
 });
 
 window.trinket.ready().then((state) => {
-  if (state.away) crow.classList.add('away');
+  if (state.away) crow.classList.add('instant', 'away');
   document.body.classList.toggle('flip', !!state.flip);
   setPose('interested');
   refreshPeople();
