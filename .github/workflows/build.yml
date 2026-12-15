@@ -18,7 +18,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
+      - name: Run the tests
+        shell: bash
+        run: |
+          npm test > test.log 2>&1 && exit 0
+          cat test.log
+          # Show the failing test on the run's summary page.
+          echo "::error::$(grep -A 28 '^not ok' test.log | head -60 | sed 's/%/%25/g' | tr '\n' '~' | sed 's/~/%0A/g')"
+          exit 1
       # Every build gets its own version number, shown in his tray menu.
       # Trinket no longer updates himself. latest.yml is still published so that copies from
       # the short time when he did (0.4.6 to 0.4.8) move on to a version without the updater.
