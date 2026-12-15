@@ -41,6 +41,7 @@ const FEET = 4; // while he rides the pointer, its tip is this far above the bot
 let spot = null; // { x, y, flip }: where he was last put down, or null for his usual corner
 let carrying = null; // the timer that makes him follow the mouse
 let flight = null; // a flight across the screen that is planned or under way
+let walk = null; // a stroll along the bottom of the screen that is planned or under way
 
 const configFile = () => path.join(app.getPath('userData'), 'config.json');
 const nestDir = () => path.join(app.getPath('userData'), 'nest');
@@ -128,11 +129,65 @@ function homeBounds() {
 }
 
 function place() {
-  if (!overlay || overlay.isDestroyed() || carrying || flight) return;
+  if (!overlay || overlay.isDestroyed() || carrying || flight || walk) return;
   const home = homeBounds();
   overlay.setBounds({ x: home.x, y: home.y, width: WIDTH, height: HEIGHT });
   overlay.setAlwaysOnTop(true, 'screen-saver');
   send({ type: 'flip', on: home.flip });
+}
+
+// ---- strolling along the bottom of the screen ----
+// Now and then he walks to a new spot. Only when he is standing on the "floor" (just above
+// the taskbar): if he was put down somewhere higher, he stays on his perch.
+const WALK_SPEED = 112; // pixels a second, matched to the stride of his walk frames
+
+function planWalk() {
+  if (!overlay || overlay.isDestroyed() || carrying || flight || walk) return null;
+  const home = homeBounds();
+  const area = screen.getDisplayMatching({ x: home.x, y: home.y, width: WIDTH, height: HEIGHT }).workArea;
+  const floor = area.y + area.height - HEIGHT;
+  if (Math.abs(home.y - floor) > 2) return null;
+  const min = area.x;
+  const max = area.x + area.width - WIDTH;
+  if (max - min < 200) return null;
+  let to = home.x;
+  for (let tries = 0; tries < 8 && Math.abs(to - home.x) < 150; tries++) {
+    const step = (150 + Math.random() * 450) * (Math.random() < 0.5 ? -1 : 1);
+    to = Math.round(Math.max(min, Math.min(max, home.x + step)));
+  }
+  if (Math.abs(to - home.x) < 150) return null;
+  walk = { from: home.x, to, y: floor, flip: home.flip, ms: (Math.abs(to - home.x) / WALK_SPEED) * 1000, timer: null, done: null };
+  return { right: to > home.x };
+}
+
+function goWalk() {
+  return new Promise((resolve) => {
+    const w = walk;
+    if (!w || w.timer) return resolve();
+    w.done = resolve;
+    const start = Date.now();
+    w.timer = setInterval(() => {
+      const t = Math.min(1, (Date.now() - start) / w.ms);
+      w.x = Math.round(w.from + (w.to - w.from) * t);
+      if (!overlay.isDestroyed()) overlay.setBounds({ x: w.x, y: w.y, width: WIDTH, height: HEIGHT });
+      if (t >= 1) stopWalk();
+    }, 16);
+  });
+}
+
+// Ends a stroll wherever he has got to, and remembers that as his spot.
+function stopWalk() {
+  const w = walk;
+  if (!w) return;
+  walk = null;
+  clearInterval(w.timer);
+  if (Number.isFinite(w.x)) {
+    spot = { x: w.x, y: w.y, flip: w.flip };
+    const config = loadConfig();
+    config.spot = spot;
+    saveConfig(config);
+  }
+  if (w.done) w.done();
 }
 
 // ---- flying across the screen ----
@@ -140,6 +195,7 @@ function place() {
 // Each other person has a fixed side, so he always leaves toward (and returns from)
 // the same direction for them.
 function planFlight(kind, name) {
+  stopWalk();
   const home = homeBounds();
   const here = screen.getDisplayMatching({ x: home.x, y: home.y, width: WIDTH, height: HEIGHT }).bounds;
   const all = screen.getAllDisplays().map((d) => d.bounds);
@@ -201,6 +257,7 @@ function carry(on) {
   if (!overlay || overlay.isDestroyed()) return;
   if (on) {
     if (carrying || flight) return;
+    stopWalk();
     const flipped = !!(spot && spot.flip);
     carrying = setInterval(() => {
       const p = screen.getCursorScreenPoint();
@@ -226,6 +283,7 @@ function carry(on) {
 }
 
 function backToCorner() {
+  stopWalk();
   spot = null;
   const config = loadConfig();
   delete config.spot;
@@ -382,6 +440,9 @@ function start() {
   ipcMain.handle('fly:prepare', (_e, plan) => planFlight(plan && plan.kind === 'in' ? 'in' : 'out', plan && plan.name));
   ipcMain.handle('fly:go', () => fly());
   ipcMain.on('fly:end', endFlight);
+  ipcMain.handle('walk:plan', () => planWalk());
+  ipcMain.handle('walk:go', () => goWalk());
+  ipcMain.on('walk:stop', stopWalk);
   ipcMain.on('compose', (_e, on) => link.compose(!!on));
   ipcMain.on('note', (_e, note) => link.note({ to: String(note.to), text: String(note.text).slice(0, 500) }));
   ipcMain.on('noteRead', (_e, id) => link.noteRead(String(id)));

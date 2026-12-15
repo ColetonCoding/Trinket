@@ -13,6 +13,10 @@ body { font: 15px/1.4 "Segoe UI", system-ui, sans-serif; color: #23212b; }
    canvas; this lines their feet up with his standing feet. */
 #action { position: absolute; left: -56px; top: -51px; width: 219px; height: 219px; max-width: none; transform: scaleX(-1); pointer-events: none; }
 #action.face-right { transform: none; }
+/* Walk frames are drawn smaller in their tile, with the feet 16px above its bottom edge. */
+#action.walking, body.flip #action.walking { left: -31px; top: auto; bottom: -16px; width: 180px; height: 180px; }
+#crow.strolling #bird { animation: none; }
+#crow.strolling::before { opacity: 0; }
 #action.face-left { transform: scaleX(-1); }
 
 #crow.hop #bird { animation: hop .45s ease-out 2; }

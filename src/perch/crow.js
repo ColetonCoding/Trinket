@@ -50,14 +50,17 @@ function talk(words) {
 // Now and then he hops, squints at something, or looks pleased with himself. These do
 // not count as being awake: left alone long enough he still dozes off.
 let fidgetTimer = null;
-function fidget() {
-  const quiet = view === 'none' && !asleep && !carried && !inFlight && !arriving && !hasLetter && !jumping
+function idleNow() {
+  return view === 'none' && !asleep && !carried && !inFlight && !arriving && !hasLetter && !jumping && !walking
     && !crow.classList.contains('away') && !crow.matches(':hover') && !poseTimer;
-  if (quiet) {
+}
+function fidget() {
+  if (idleNow()) {
     const roll = Math.random();
-    if (roll < 0.4) hop();
+    if (roll < 0.3) stroll();
+    else if (roll < 0.55) hop();
     else {
-      const glance = roll < 0.75 ? 'suspicious' : 'delighted';
+      const glance = roll < 0.82 ? 'suspicious' : 'delighted';
       face(glance);
       fidgetTimer = setTimeout(() => {
         // Only put his usual face back if nothing else has happened to it meanwhile.
@@ -71,7 +74,8 @@ setTimeout(fidget, 30000);
 
 // ---- action frames: flying, holding mail, jumping onto the pointer, riding it ----
 const action = $('action');
-const ACTIONS = ['fly1', 'fly2', 'fly3', 'fly4', 'mail-fly1', 'mail-fly2', 'mail-fly3', 'mail-fly4', 'crouch', 'jump', 'ride', 'stand-mail'];
+const WALK_FRAMES = Array.from({ length: 16 }, (_, i) => `walk-${String(i).padStart(2, '0')}`);
+const ACTIONS = [...WALK_FRAMES, 'fly1', 'fly2', 'fly3', 'fly4', 'mail-fly1', 'mail-fly2', 'mail-fly3', 'mail-fly4', 'crouch', 'jump', 'ride', 'stand-mail'];
 for (const name of ACTIONS) new Image().src = `../../assets/crow/${name}.png`;
 const FLAP_MS = 90;
 let flapTimer = null;
@@ -83,7 +87,7 @@ let hasLetter = false; // there is a note in his beak
 // `facing` ('left' or 'right') overrides the way he normally faces.
 function setAction(name, facing) {
   clearInterval(flapTimer);
-  action.classList.remove('face-left', 'face-right');
+  action.classList.remove('face-left', 'face-right', 'walking');
   if (!name) {
     action.hidden = true;
     pose.hidden = false;
@@ -103,6 +107,39 @@ function flap(facing) {
     frame = (frame + 1) % 4;
     action.src = `../../assets/crow/${hasLetter ? 'mail-fly' : 'fly'}${frame + 1}.png`;
   }, FLAP_MS);
+}
+
+// ---- strolling along the bottom of the screen ----
+const STEP_MS = 50;
+let walking = false;
+
+async function stroll() {
+  const plan = await window.trinket.walkPlan();
+  if (!plan) return;
+  if (!idleNow()) return window.trinket.walkStop(); // something came up while he was deciding
+  walking = true;
+  let frame = 0;
+  setAction(WALK_FRAMES[0], plan.right ? 'right' : 'left');
+  action.classList.add('walking');
+  crow.classList.add('strolling');
+  flapTimer = setInterval(() => {
+    frame = (frame + 1) % WALK_FRAMES.length;
+    action.src = `../../assets/crow/${WALK_FRAMES[frame]}.png`;
+  }, STEP_MS);
+  await window.trinket.walkGo();
+  if (!walking) return; // interrupted: whoever stopped him has already tidied up
+  walking = false;
+  crow.classList.remove('strolling');
+  rest();
+}
+
+// Anything that needs him stops him where he stands.
+function stopWalking() {
+  if (!walking) return;
+  walking = false;
+  crow.classList.remove('strolling');
+  window.trinket.walkStop();
+  rest();
 }
 
 function rest() {
@@ -267,6 +304,7 @@ $('letterReply').addEventListener('click', () => finishLetter(openLetter && open
 function show(event) {
   if (event.type === 'people') return refreshPeople();
   if (event.type === 'flip') return document.body.classList.toggle('flip', !!event.on);
+  stopWalking();
   if (event.type === 'letter') {
     hasLetter = !!event.on;
     if (!arriving && !crow.classList.contains('away') && !carried) rest();
@@ -398,6 +436,7 @@ function putDown() {
 
 crow.addEventListener('mouseenter', () => {
   if (carried) return;
+  stopWalking();
   if (asleep) setPose('startled', 500);
   stopHoverTimers();
   if (view !== 'none') return;

@@ -91,6 +91,12 @@ Plain text you can open and edit, on the nest computer under `%APPDATA%\Trinket\
 
 To run from source: `npm install`, then `npm start`. Tests: `npm test`.
 
+## Wandering
+
+Left alone, Trinket sometimes strolls along the bottom of the screen to a new spot. He
+stops if you point at him or he has something to say. **Put Trinket back in his corner**
+in the tray menu sends him home. If you carried him up onto something, he stays put.
+
 ## Sending him away
 
 Type **go away** (or "shoo", "leave me alone for an hour"...) in his bubble and he says goodbye and
