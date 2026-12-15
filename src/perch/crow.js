@@ -10,6 +10,42 @@ const chip = $('chip');
 let autoHide = null;
 let chipTimer = null;
 
+// ---- his six faces ----
+const pose = $('pose');
+const POSES = ['interested', 'talking', 'suspicious', 'delighted', 'startled', 'sleepy'];
+const SLEEP_AFTER = 3 * 60 * 1000;
+for (const name of POSES) new Image().src = `../../assets/crow/${name}.png`;
+let poseTimer = null;
+let talkTimer = null;
+let sleepTimer = null;
+let asleep = false;
+
+function face(name) {
+  pose.src = `../../assets/crow/${name}.png`;
+}
+
+// Show a face; optionally settle back to "interested" after a moment.
+function setPose(name, thenRestAfter) {
+  clearTimeout(poseTimer);
+  clearInterval(talkTimer);
+  asleep = name === 'sleepy';
+  face(name);
+  if (thenRestAfter) poseTimer = setTimeout(() => setPose('interested'), thenRestAfter);
+  clearTimeout(sleepTimer);
+  if (!asleep) sleepTimer = setTimeout(() => { if (bubble.hidden) setPose('sleepy'); }, SLEEP_AFTER);
+}
+
+function talk(words) {
+  setPose('talking');
+  let open = true;
+  talkTimer = setInterval(() => { open = !open; face(open ? 'talking' : 'interested'); }, 170);
+  poseTimer = setTimeout(() => setPose('interested'), Math.min(3200, 700 + words.length * 30));
+}
+
+function wake() {
+  if (asleep) setPose('startled', 500);
+}
+
 // The window lets clicks fall through to whatever is underneath, except over Trinket and his bubble.
 let captured = false;
 function setCapture(on) {
@@ -26,7 +62,7 @@ document.addEventListener('mouseleave', () => setCapture(false));
 function hideBubble() {
   clearTimeout(autoHide);
   bubble.hidden = true;
-  crow.classList.remove('curious', 'thinking');
+  setPose('interested');
   input.value = '';
 }
 
@@ -39,7 +75,7 @@ function hop() {
 function show(event) {
   clearTimeout(autoHide);
   if (event.type === 'thinking') {
-    crow.classList.add('thinking');
+    setPose('suspicious');
     if (bubble.hidden) {
       text.textContent = '';
       reply.hidden = true;
@@ -49,8 +85,7 @@ function show(event) {
     input.disabled = send.disabled = true;
   } else if (event.type === 'speak') {
     chip.hidden = true;
-    crow.classList.remove('thinking');
-    crow.classList.add('curious');
+    talk(event.text);
     text.classList.remove('dots');
     text.textContent = event.text;
     text.scrollTop = 0;
@@ -65,16 +100,20 @@ function show(event) {
   } else if (event.type === 'stashed') {
     chip.textContent = 'Tucked away: ' + event.names.join(', ');
     chip.hidden = false;
+    setPose('delighted', 3500);
     hop();
     clearTimeout(chipTimer);
     chipTimer = setTimeout(() => { chip.hidden = true; }, 6000);
   } else if (event.type === 'away') {
     if (event.on) hideBubble();
+    setPose(event.on ? 'startled' : 'interested');
     crow.classList.toggle('away', event.on);
   }
 }
 
 window.trinket.onEvent(show);
+
+crow.addEventListener('mouseenter', wake);
 
 crow.addEventListener('click', () => {
   if (bubble.hidden) window.trinket.poke();
@@ -100,4 +139,5 @@ input.addEventListener('keydown', (e) => {
 
 window.trinket.ready().then((state) => {
   if (state.away) crow.classList.add('away');
+  setPose('interested');
 });
