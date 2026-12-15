@@ -6,6 +6,13 @@ const path = require('path');
 const { Stash } = require('../src/brain/stash');
 const { Brain } = require('../src/brain/brain');
 
+const until = async (check, ms = 3000) => {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error('timed out waiting');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+};
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function setup(extra = {}) {
@@ -131,14 +138,12 @@ test('without a key he explains instead of failing', async () => {
 });
 
 test('an unanswered question goes away by itself; typing keeps him waiting', async () => {
-  const t = setup({ askIdleMs: 80 });
+  const t = setup({ askIdleMs: 600 });
   t.brain.focusChanged(tarkov);
-  await wait(30);
-  assert.equal(t.events.at(-1)[0], 'speak');
-  await wait(50);
+  await until(() => t.events.at(-1) && t.events.at(-1)[0] === 'speak');
+  await wait(350);
   t.brain.stillTyping(); // someone is writing an answer: the wait starts over
-  await wait(50);
+  await wait(400); // past the first deadline, well short of the new one
   assert.equal(t.events.at(-1)[0], 'speak');
-  await wait(60);
-  assert.equal(t.events.at(-1)[0], 'hide');
+  await until(() => t.events.at(-1)[0] === 'hide');
 });
