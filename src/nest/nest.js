@@ -70,6 +70,8 @@ class Nest extends EventEmitter {
     for (const type of ['thinking', 'speak', 'hide', 'stashed']) {
       brain.on(type, (data) => this._sendTo(this.location, { type, ...data }));
     }
+    brain.flock = () => this._others(this.location).map((p) => p.name);
+    brain.on('note', (note) => this._noteFromChat(note));
     brain.on('ended', (result) => {
       this._score(this.location, result || {});
       this._afterConversation();
@@ -225,14 +227,40 @@ class Nest extends EventEmitter {
       return this._sendTo(sender.id, { type: 'notice', text: 'Trinket has to be here to take a note. Call him over first.' });
     }
     this._compose(sender.id, false);
-    const id = `${this.now().toString(36)}-${Math.floor(this.random() * 1e9).toString(36)}`;
-    state.notes = (state.notes || []).slice(-(this.o.maxNotes - 1));
-    state.notes.push({ id, fromId: sender.id, from: sender.name, to, text, at: this.now() });
-    this.stash.saveState(state);
-    const note = state.notes[state.notes.length - 1];
+    const note = this._keepNote({ fromId: sender.id, from: sender.name, to, text });
     if (!this._deliverNext(sender.id, note)) {
       this._sendTo(sender.id, { type: 'notice', text: `${person.name} is not around right now. Trinket will bring your note when they are.` });
     }
+  }
+
+  _keepNote({ fromId, from, to, text }) {
+    const state = this.stash.state();
+    const id = `${this.now().toString(36)}-${Math.floor(this.random() * 1e9).toString(36)}`;
+    state.notes = (state.notes || []).slice(-(this.o.maxNotes - 1));
+    state.notes.push({ id, fromId, from, to, text, at: this.now() });
+    this.stash.saveState(state);
+    return state.notes[state.notes.length - 1];
+  }
+
+  // Everyone in the flock except the person on this computer.
+  _others(id) {
+    return Object.entries(this.stash.state().people || {})
+      .filter(([other]) => other !== id)
+      .map(([other, p]) => ({ id: other, name: p.name }));
+  }
+
+  // In conversation he decided to carry a note: because he was asked to, or on his own idea.
+  _noteFromChat({ to, text, asked }) {
+    const here = this.location;
+    const sender = this.devices.get(here);
+    const reader = this._others(here).find((p) => p.name === to);
+    if (!sender || !reader) return;
+    const note = this._keepNote({ fromId: here, from: asked ? sender.name : 'Trinket', to: reader.id, text });
+    // Let him finish his line before he takes off.
+    setTimeout(() => {
+      if (this._deliverNext(asked ? here : null, note) || !asked) return;
+      this._sendTo(here, { type: 'notice', text: `${reader.name} is not around right now. Trinket will bring your note when they are.` });
+    }, this.o.goodbyeMs);
   }
 
   // Start delivering the oldest note whose reader is at their computer. Returns true if he set off.

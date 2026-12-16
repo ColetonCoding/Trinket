@@ -254,9 +254,7 @@ function showChip(words, ms) {
 }
 
 async function refreshPeople() {
-  const people = await window.trinket.people();
-  $('noteButton').hidden = people.length === 0;
-  return people;
+  return window.trinket.people();
 }
 
 // ---- writing a note for him to carry ----
@@ -285,7 +283,6 @@ function closeComposer() {
   hideBubble();
 }
 
-$('noteButton').addEventListener('click', () => openComposer());
 $('noteCancel').addEventListener('click', closeComposer);
 $('composer').addEventListener('submit', (e) => {
   e.preventDefault();

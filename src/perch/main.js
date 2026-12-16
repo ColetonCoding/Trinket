@@ -90,7 +90,11 @@ function makeLlm(config) {
   if (FAKE) {
     let n = 0;
     return {
-      async say() { n += 1; return n % 2 === 1 ? 'Ooh, what is this you have open? I have never seen it before!' : 'Huh! I did not know that.'; },
+      async say({ messages, noteTo = [] }) {
+        const asked = /^tell (\w+) (.+)$/i.exec(String(messages[messages.length - 1].content).split('says: ').pop());
+        if (asked && noteTo.includes(asked[1])) return { text: `Off to ${asked[1]} I go!`, note: { to: asked[1], text: asked[2], asked: true } };
+        n += 1;
+        return n % 2 === 1 ? 'Ooh, what is this you have open? I have never seen it before!' : 'Huh! I did not know that.'; },
       async file() { return { subjects: [{ slug: 'escape-from-tarkov', name: 'Escape from Tarkov', summary: 'A game.', facts: ['It is a game about escaping.'], is_the_focused_program: true }] }; },
     };
   }

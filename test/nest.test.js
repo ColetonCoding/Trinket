@@ -397,3 +397,49 @@ test('over the network: anyone in the flock can see what he knows and make him f
   assert.deepEqual([...s.nest.devices.keys()], ['b']);
   assert.deepEqual(Object.keys(s.stash.state().people), ['b']); // the test never joined the flock
 });
+
+test('asked in chat, he writes the note himself and flies it over; his own ideas are rationed', async (t) => {
+  const s = setup();
+  t.after(() => s.nest.stop());
+  const sam = s.join('a', 'Sam');
+  await until(() => sam.here());
+  const riley = s.join('b', 'Riley');
+  riley.handle.active();
+  let offered;
+  s.brain.llm.say = async (req) => {
+    offered = req.noteTo;
+    return { text: 'Dinner! I will tell Riley right now.', note: { to: 'Riley', text: 'Dinner is ready.', asked: true } };
+  };
+  sam.handle.say('tell Riley dinner is ready');
+  await until(() => riley.last('note'));
+  assert.deepEqual(offered, ['Riley']); // never offered a note to the person he is talking to
+  assert.equal(sam.last('speak').text, 'Dinner! I will tell Riley right now.');
+  assert.equal(sam.last('speak').noReply, true);
+  assert.deepEqual({ ...riley.last('note'), id: 0 }, { type: 'note', id: 0, from: 'Sam', fromId: 'a', text: 'Dinner is ready.' });
+  riley.handle.noteRead(riley.last('note').id);
+
+  // His own idea: signed by him, and only one every half hour.
+  const own = { text: null, note: { to: 'Sam', text: 'Riley says the soup was good.', asked: false } };
+  s.brain.llm.say = async () => own;
+  await until(() => riley.here() && !s.nest.busy());
+  riley.handle.say('the soup was good');
+  await until(() => sam.last('note'));
+  assert.equal(riley.last('speak').text, 'Ooh, Sam should hear this. Back soon!');
+  assert.equal(sam.last('note').from, 'Trinket');
+  assert.equal(sam.last('note').fromId, 'b');
+  sam.handle.noteRead(sam.last('note').id);
+  await until(() => sam.here() && !s.nest.busy());
+  s.brain.llm.say = async () => ({ text: 'Off I go!', note: { to: 'Riley', text: 'Sam liked it too.', asked: false } });
+  const before = riley.events.filter((e) => e.type === 'note').length;
+  sam.handle.say('I liked it too');
+  await until(() => /only just carried/.test(sam.last('speak').text));
+  await wait(80);
+  assert.equal(riley.events.filter((e) => e.type === 'note').length, before);
+
+  // A name that is not in the flock is not a note at all.
+  s.brain.llm.say = async () => ({ text: 'Who is that?', note: { to: 'Nobody', text: 'hi', asked: true } });
+  await until(() => !s.nest.busy());
+  sam.handle.say('tell Nobody hi');
+  await until(() => sam.last('speak').text === 'Who is that?');
+  assert.equal((s.stash.state().notes || []).length, 0);
+});

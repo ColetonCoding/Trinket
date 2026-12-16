@@ -61,9 +61,7 @@ body.flip #chip { right: auto; left: 30px; }
 #close:hover { background: #ece8df; color: #23212e; }
 
 #reply { display: flex; gap: 6px; margin-top: 10px; }
-#reply[hidden], #speech[hidden], #composer[hidden], #letterView[hidden], #noteButton[hidden] { display: none; }
-#noteButton { width: 36px; border: 1.5px solid #23212e; border-radius: 9px; background: transparent; color: #23212e; font-size: 16px; cursor: pointer; }
-#noteButton:hover { background: #ece8df; }
+#reply[hidden], #speech[hidden], #composer[hidden], #letterView[hidden] { display: none; }
 
 #composer label { font-weight: 600; margin-right: 6px; }
 #noteTo { font: inherit; padding: 4px 6px; border: 1.5px solid #b9b5c4; border-radius: 8px; background: #fff; max-width: 190px; }

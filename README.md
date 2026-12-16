@@ -38,15 +38,18 @@ them longer.
 
 ### Notes
 
-Trinket carries notes between people. When he is on your computer, press the
-envelope button in his bubble (or right-click his icon and choose **Send a note
-with Trinket**), pick who it is for, write it, and give it to him. He flies it
-over, holds it out until it is read, and lets you know when it has been. If the
-other person is away, he keeps the note and delivers it when they are back.
+Trinket carries notes between people. Just ask him in conversation: click him and
+say something like "tell Riley dinner is ready" or "ask Sam if he is still playing".
+He writes the note, says he is off, flies it over, holds it out until it is read,
+and lets you know when it has been. If the other person is away, he keeps the note
+and delivers it when they are back.
 
-The connection between computers is not encrypted, so use it on your home network
-(or over a private network such as Tailscale for friends elsewhere), not across
-the open internet.
+Once in a while he carries a note on his own idea, when he has just been told
+something he thinks someone else would love to hear. Those notes are signed
+"Trinket", say who told him, and he may send at most one every half hour.
+
+If you want to write the note word for word yourself, right-click his icon near the
+clock and choose **Send a note with Trinket**.
 
 ## Using him
 

@@ -48,22 +48,46 @@ function explain(error) {
   return 'unknown';
 }
 
+function noteTool(names) {
+  return {
+    name: 'carry_note',
+    description: 'Trinket flies to another person in the flock and hands them a written note. Use it when the person he is talking with asks him to tell, ask, remind or pass something on to one of these people. He may also use it on his own, rarely, when he has just been told something he is sure that person would love to hear and that the teller would be happy to have passed on; never for anything private, unkind or said in confidence. Along with the note, write the short line Trinket says out loud before he takes off. He leaves right after, so that line must not ask a question.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        to: { type: 'string', enum: names, description: 'Who the note is for.' },
+        message: { type: 'string', description: 'The note itself, at most three short sentences. When the person asked for it, write what they want said, in their words, as if they wrote it. When it is his own idea, write it in his voice and say who told him.' },
+        the_person_asked_for_this: { type: 'boolean', description: 'True only if the person asked Trinket to pass this on. False if it is his own idea.' },
+      },
+      required: ['to', 'message', 'the_person_asked_for_this'],
+      additionalProperties: false,
+    },
+  };
+}
+
 function createLlm({ apiKey }) {
   const client = new Anthropic({ apiKey });
 
   return {
     explain,
 
-    async say({ system, messages }) {
+    // noteTo: names of the other people in the flock. When given, he may decide to carry a
+    // note to one of them; the answer is then { text, note } instead of plain text.
+    async say({ system, messages, noteTo }) {
       const r = await client.messages.create({
         model: CHAT_MODEL,
         max_tokens: 2000,
         output_config: { effort: 'low' },
         system,
         messages,
+        ...(noteTo && noteTo.length ? { tools: [noteTool(noteTo)] } : {}),
       });
       if (r.stop_reason === 'refusal') return null;
-      return textOf(r) || null;
+      const text = textOf(r) || null;
+      const use = r.content.find((b) => b.type === 'tool_use' && b.name === 'carry_note');
+      if (!use) return text;
+      const i = use.input || {};
+      return { text, note: { to: i.to, text: i.message, asked: i.the_person_asked_for_this === true } };
     },
 
     async file({ system, content }) {
