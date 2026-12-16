@@ -163,6 +163,38 @@ function place() {
   send({ type: 'flip', on: home.flip });
 }
 
+// Keeps him on the taskbar as it slides. Some versions of Windows report the slide step by
+// step, and he simply goes where it is. Others report one big jump while the taskbar is
+// still gliding on screen; then he glides too, over about the same time.
+const GLIDE_MS = 200;
+let glide = null;
+
+function followFloor() {
+  if (!overlay || overlay.isDestroyed() || carrying || flight || walk) return;
+  const now = overlay.getBounds();
+  const home = homeBounds();
+  if (glide) return; // already gliding; it aims at wherever the floor is each step
+  if (Math.abs(home.y - now.y) <= 20 && home.x === now.x) {
+    overlay.setBounds({ x: home.x, y: home.y, width: WIDTH, height: HEIGHT });
+    return;
+  }
+  const from = now.y;
+  const start = Date.now();
+  glide = setInterval(() => {
+    if (!overlay || overlay.isDestroyed() || carrying || flight || walk) return stopGlide();
+    const t = Math.min(1, (Date.now() - start) / GLIDE_MS);
+    const target = homeBounds();
+    const eased = 1 - (1 - t) * (1 - t) * (1 - t);
+    overlay.setBounds({ x: target.x, y: Math.round(from + (target.y - from) * eased), width: WIDTH, height: HEIGHT });
+    if (t >= 1) stopGlide();
+  }, 8);
+}
+
+function stopGlide() {
+  clearInterval(glide);
+  glide = null;
+}
+
 // ---- strolling along the bottom of the screen ----
 // Now and then he walks to a new spot. Only when he is standing on the "floor" (just above
 // the taskbar): if he was put down somewhere higher, he stays on his perch.
@@ -618,16 +650,24 @@ function start() {
   const taskbarMoved = (rect) => {
     if (![rect.left, rect.top, rect.right, rect.bottom].every(Number.isFinite)) return;
     taskbar = rect;
-    place();
+    followFloor();
   };
   taskbarWatcher = watchTaskbar({ dir: app.getPath('userData'), onMove: taskbarMoved, onError: (e) => console.error('taskbar watcher:', e.message) });
   if (FAKE && process.env.TRINKET_FAKE_TASKBAR) {
     // Development only: a pretend self-hiding taskbar that slides up and down every few seconds.
+    // TRINKET_FAKE_TASKBAR_STEPS=1 reports the slide step by step instead of as one jump.
     const b = screen.getPrimaryDisplay().bounds;
+    const at = (shown) => taskbarMoved({ left: b.x, right: b.x + b.width, top: Math.round(b.y + b.height - 2 - 46 * shown), bottom: Math.round(b.y + b.height + 46 * (1 - shown)) });
     let up = false;
     setInterval(() => {
       up = !up;
-      taskbarMoved({ left: b.x, right: b.x + b.width, top: b.y + b.height - (up ? 48 : 2), bottom: b.y + b.height + (up ? 0 : 46) });
+      if (!process.env.TRINKET_FAKE_TASKBAR_STEPS) return at(up ? 1 : 0);
+      const start = Date.now();
+      const slide = setInterval(() => {
+        const t = Math.min(1, (Date.now() - start) / 250);
+        at(up ? t : 1 - t);
+        if (t >= 1) clearInterval(slide);
+      }, 16);
     }, Number(process.env.TRINKET_FAKE_TASKBAR) || 3000);
   }
   watcher = watchFocus({ dir: app.getPath('userData'), onFocus: report, onError: (e) => console.error('focus watcher:', e.message) });

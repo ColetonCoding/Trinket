@@ -46,22 +46,32 @@ $ErrorActionPreference = 'SilentlyContinue'
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 public class TrinketTaskbar {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  // Looks many times a second, so he can keep up with the taskbar as it slides. The loop is
+  // here, in compiled code, because the same loop written in PowerShell is too slow for that.
+  public static void Watch() {
+    IntPtr h = IntPtr.Zero;
+    string last = "";
+    while (true) {
+      RECT r;
+      if (h == IntPtr.Zero) h = FindWindow("Shell_TrayWnd", null);
+      if (h != IntPtr.Zero && GetWindowRect(h, out r)) {
+        string line = "{\"left\":" + r.Left + ",\"top\":" + r.Top + ",\"right\":" + r.Right + ",\"bottom\":" + r.Bottom + "}";
+        if (line != last) { last = line; Console.Out.WriteLine(line); Console.Out.Flush(); }
+      } else {
+        h = IntPtr.Zero; // the taskbar was restarted: look for it again
+        Thread.Sleep(500);
+      }
+      Thread.Sleep(8);
+    }
+  }
 }
 "@
-$last = ''
-while ($true) {
-  $h = [TrinketTaskbar]::FindWindow('Shell_TrayWnd', $null)
-  $r = New-Object TrinketTaskbar+RECT
-  if ($h -ne [IntPtr]::Zero -and [TrinketTaskbar]::GetWindowRect($h, [ref]$r)) {
-    $line = '{"left":' + $r.Left + ',"top":' + $r.Top + ',"right":' + $r.Right + ',"bottom":' + $r.Bottom + '}'
-    if ($line -ne $last) { $last = $line; [Console]::Out.WriteLine($line) }
-  }
-  Start-Sleep -Milliseconds 80
-}
+[TrinketTaskbar]::Watch()
 `;
 
 // Runs a PowerShell script that prints one JSON object per line, restarting it if it stops.
