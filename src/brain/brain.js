@@ -152,12 +152,36 @@ class Brain extends EventEmitter {
     }
   }
 
-  _begin(kind, focus, subject) {
+  // What he has notes on, if this program is one he has been taught about.
+  knows(focus) {
+    const key = String((focus && focus.exe) || '').toLowerCase();
+    return key && !BORING.has(key) ? this.stash.findByApp(key) : null;
+  }
+
+  // Fresh from visiting someone else: he says what they are up to and asks about something
+  // from his notes on it. Returns false if this is not the moment (busy, or no question left).
+  gossip({ about, subject }) {
+    if (!this.llm || !this.present || this.paused || this.convo || this.busy || !subject) return false;
+    const c = this._begin('gossip', null, subject, about);
+    if (!['hooked', 'one'].includes(this._questions(c).rule)) {
+      this.convo = null;
+      return false;
+    }
+    const state = this.stash.state();
+    state.lastSpokeAt = this.now();
+    state.remarked = { ...(state.remarked || {}), [subject.slug]: this.now() };
+    this.stash.saveState(state);
+    this._reply();
+    return true;
+  }
+
+  _begin(kind, focus, subject, about) {
     this.convo = { kind, focus, subject, messages: [], userTurns: 0, userName: this.userName };
     const seen = focus ? `The program in focus is "${focus.exe}"${focus.desc ? ` (${focus.desc})` : ''}, window title "${focus.title || ''}".` : 'No particular program is in focus.';
     let scene;
     if (kind === 'ask') scene = `[${this.userName} has a program open that Trinket has never seen before. ${seen} Trinket hops over and asks about it.]`;
     else if (kind === 'remark') scene = `[${this.userName} is back in something Trinket already has notes on: "${subject.name}". ${seen} Trinket says something about it, using his notes, or asks something new he would like to add to them.]`;
+    else if (kind === 'gossip') scene = `[Trinket has just flown over from ${about}'s computer to visit ${this.userName}. ${about} is busy with "${subject.name}" right now, which Trinket has notes on. Trinket tells ${this.userName} what ${about} is up to, then asks ${this.userName} about one specific thing from his notes on it: what they make of it, or whether they know more.]`;
     else scene = `[${this.userName} clicked on Trinket to talk to him. ${seen}]`;
     this.convo.messages.push({ role: 'user', content: scene });
     return this.convo;

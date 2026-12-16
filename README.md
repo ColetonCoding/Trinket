@@ -97,6 +97,14 @@ Left alone, Trinket sometimes strolls along the bottom of the screen to a new sp
 stops if you point at him or he has something to say. **Put Trinket back in his corner**
 in the tray menu sends him home. If you carried him up onto something, he stays put.
 
+## News from the flock
+
+When Trinket flies from one person to another, he sometimes arrives with news: what the
+person he just left is doing, and a question about something he was told about it. He only
+does this for things he has been taught about, he passes on the subject's name and never a
+window title, and programs on someone's ignore list are never mentioned because he never
+hears of them. At most once every half hour.
+
 ## Sending him away
 
 Type **go away** (or "shoo", "leave me alone for an hour"...) in his bubble and he says goodbye and

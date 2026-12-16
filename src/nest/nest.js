@@ -28,6 +28,8 @@ const DEFAULTS = {
   retryMs: 5 * MINUTE,
   composeMs: 5 * MINUTE, // how long he waits while someone writes a note
   maxNotes: 50,
+  gossipGapMs: 30 * MINUTE, // at most this often he arrives with news of the person he just left
+  gossipChance: 0.6,
   tickMs: 20 * 1000,
 };
 
@@ -352,7 +354,26 @@ class Nest extends EventEmitter {
   _wander() {
     if (this.busy()) return;
     const next = this._pick(this.location);
-    if (next) this._flyTo(next);
+    if (next) this._flyTo(next, this._newsFrom(this.location));
+  }
+
+  // Now and then he arrives with news: what the person he just left is doing, if it is
+  // something he has been taught about. Only the subject's name is passed on, never a
+  // window title, and never a program on that person's ignore list (he never hears of those).
+  _newsFrom(fromId) {
+    const from = this.devices.get(fromId);
+    const now = this.now();
+    if (!from || !from.focus || now - from.lastActive >= this.o.activeMs) return undefined;
+    if (now - (this.stash.state().lastGossipAt || 0) < this.o.gossipGapMs) return undefined;
+    const subject = this.brain.knows(from.focus);
+    if (!subject || this.random() > this.o.gossipChance) return undefined;
+    const about = from.name;
+    return () => {
+      if (!this.brain.gossip({ about, subject })) return;
+      const state = this.stash.state();
+      state.lastGossipAt = this.now();
+      this.stash.saveState(state);
+    };
   }
 
   _flyTo(id, onLanding) {

@@ -329,3 +329,39 @@ test('over the network: no password on the wire, old-style logins refused, guess
   assert.equal(await attempt('shiny'), 'locked');
   assert.equal(s.nest.devices.size, 0);
 });
+
+test('now and then he arrives with news of the person he just left, and a question about it', async (t) => {
+  const s = setup();
+  t.after(() => s.nest.stop());
+  s.stash.file({ slug: 'tarkov', name: 'Escape from Tarkov', summary: 'A shooter.', facts: ['Sam says you escape with your loot.'], appKey: 'escapefromtarkov', favourite: true });
+  s.stash.saveState({ ...s.stash.state(), lastSpokeAt: 1_000_000_000, remarked: { tarkov: 1_000_000_000 } }); // he has just talked about it with Sam
+  const sam = s.join('a', 'Sam');
+  await until(() => sam.here());
+  const riley = s.join('b', 'Riley');
+  sam.handle.focus({ exe: 'EscapeFromTarkov', title: 'secret window title' });
+  await wait(30);
+  assert.equal(s.said.length, 0);
+
+  s.tick(20 * 60 * 1000); // his stay with Sam is over
+  sam.handle.active();
+  riley.handle.active();
+  s.nest.tick();
+  await until(() => riley.here());
+  await until(() => riley.last('speak'));
+  const scene = s.said[0].messages[0].content;
+  assert.match(scene, /flown over from Sam's computer to visit Riley/);
+  assert.match(scene, /Sam is busy with "Escape from Tarkov"/);
+  assert.doesNotMatch(JSON.stringify(s.said[0]), /secret window title/);
+  assert.match(s.said[0].system, /Sam says you escape with your loot/); // his notes, to ask something specific
+
+  // Flying straight back, he has no fresh gossip: that waits half an hour.
+  riley.handle.dismiss();
+  riley.handle.focus({ exe: 'EscapeFromTarkov', title: 'x' });
+  s.tick(20 * 60 * 1000);
+  sam.handle.active();
+  riley.handle.active();
+  s.nest.tick();
+  await until(() => sam.here());
+  await wait(40);
+  assert.equal(s.said.filter((r) => /flown over/.test(r.messages[0].content)).length, 1);
+});
