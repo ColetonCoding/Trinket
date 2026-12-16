@@ -90,7 +90,7 @@ function makeLlm(config) {
   if (FAKE) {
     let n = 0;
     return {
-      async say() { n += 1; return n % 2 === 1 ? 'Ooh, what is this shiny thing you have open? I have never seen it before!' : 'Caw! I will remember that.'; },
+      async say() { n += 1; return n % 2 === 1 ? 'Ooh, what is this you have open? I have never seen it before!' : 'Huh! I did not know that.'; },
       async file() { return { subjects: [{ slug: 'escape-from-tarkov', name: 'Escape from Tarkov', summary: 'A game.', facts: ['It is a game about escaping.'], is_the_focused_program: true }] }; },
     };
   }

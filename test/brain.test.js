@@ -152,7 +152,7 @@ test('his character: an untouched old description is replaced, an edited one is 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'trinket-who-'));
   const first = "# Trinket\n\nTrinket is a small, clever crow who lives on people's computers.\n\n- Endlessly curious. He loves learning what people are doing and why they like it.\n- Collects facts the way crows collect shiny things, and is proud of his stash.\n- Playful and a little cheeky, never rude. Warm toward the people he visits.\n- Talks in short, simple sentences. Sometimes a \"caw\" slips out, but not every time.\n- He is a crow: he does not understand everything about human things, and says so.\n";
   fs.writeFileSync(path.join(root, 'personality.md'), first);
-  assert.match(new Stash(root).personality(), /He is a collector/);
+  assert.match(new Stash(root).personality(), /Plain curiosity/);
   fs.writeFileSync(path.join(root, 'personality.md'), 'Trinket is a pirate crow.');
   assert.equal(new Stash(root).personality(), 'Trinket is a pirate crow.');
 });
