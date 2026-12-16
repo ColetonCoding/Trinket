@@ -13,6 +13,9 @@ in a stash of folders he can read back later.
 3. A Settings window opens the first time. Enter your name and Trinket's key
    (an Anthropic API key from console.anthropic.com), then press **Save**.
 
+The full step-by-step guide, including other computers and friends elsewhere, is
+[docs/INSTALL.md](docs/INSTALL.md).
+
 Trinket sits in the bottom-right corner of the screen, and has an icon near the
 clock (it may be under the small `^` arrow).
 
@@ -62,6 +65,22 @@ clock and choose **Send a note with Trinket**.
 - **Send him off.** Press the × on his bubble, or press Esc.
 - **Right-click his icon near the clock** to shoo him away for a while, open his
   stash folder, change settings, or quit.
+
+- **Reminders.** "Remind me at 6 to take the bins out", or "remind Sam tomorrow at
+  9 about the dentist". He brings it as a note when the time comes (if you are away
+  from the computer, when you are back).
+- **Who told him what.** Ask "who told you that?" or "what has Riley been into?".
+  His notes are dated and say who told him.
+- **Give him things.** "Here, have this bottle cap." He keeps a collection of
+  shinies; see it under **What Trinket knows**.
+- **Walks.** He strolls along the bottom of the screen now and then, even waking
+  from a nap to do it. Right-click his icon and choose **Go for a walk** to send him.
+- **Moods.** His face follows what he is saying: delighted, suspicious, startled.
+- **Full-screen games and films.** While the program in front fills the whole
+  screen he does not speak up by himself. He saves his question for when you come
+  out of it. Notes and reminders from other people still arrive.
+- **A daily limit.** In Settings on the nest, **Most replies in a day** (200 unless
+  you change it) caps what he can cost. Past it he says he is tired until tomorrow.
 
 He will not pester: after speaking up he stays quiet for 10 minutes, and if you
 ignore his question about a program twice he stops asking about it.
@@ -125,7 +144,8 @@ computer; copy that folder somewhere else now and then if his memory matters to 
 
 ## Friends outside your home
 
-See [docs/FRIENDS.md](docs/FRIENDS.md).
+They connect through Tailscale. Settings shows the address to give them, or a button
+to get Tailscale if it is not running. See Part 4 of [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Sending him away
 

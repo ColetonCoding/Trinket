@@ -2,6 +2,64 @@ const $ = (id) => document.getElementById(id);
 const mode = () => document.querySelector('input[name=mode]:checked').value;
 let current = null;
 
+// 100.64 to 100.127 is the range Tailscale hands out: the address for friends elsewhere.
+const tailscale = (a) => { const p = String(a).trim().split(/[.:]/).map(Number); return p[0] === 100 && p[1] >= 64 && p[1] <= 127; };
+
+function button(label, press) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'plain small';
+  b.textContent = label;
+  b.addEventListener('click', () => press(b));
+  return b;
+}
+
+// On the nest: the address friends outside the home use, or how to get one.
+function tailscalePart() {
+  const part = document.createElement('div');
+  part.className = 'tailscale';
+  const mine = current.addresses.find(tailscale);
+  const words = document.createElement('div');
+  const buttons = document.createElement('div');
+  buttons.className = 'inline';
+  if (mine) {
+    words.append('Friends outside your home: Tailscale is running here. Once you have shared this computer with them in Tailscale, they enter this address: ');
+    const b = document.createElement('b');
+    b.textContent = mine;
+    words.append(b);
+    buttons.append(button('Copy the address', (b2) => { window.settings.copy(mine); b2.textContent = 'Copied'; }));
+  } else {
+    words.textContent = 'Friends outside your home: they connect through Tailscale, a free private network. It is not running on this computer yet. Install it, sign in, then open Settings again.';
+    buttons.append(button('Get Tailscale', () => window.settings.open('tailscale')));
+  }
+  buttons.append(button('Read the guide', () => window.settings.open('guide')));
+  part.append(words, buttons);
+  return part;
+}
+
+// On a friend's computer: say so if the nest address needs Tailscale and it is not running.
+function perchHint() {
+  const box = $('perchTailscale');
+  box.textContent = '';
+  const needs = tailscale($('nestAddress').value);
+  const has = current && current.addresses.some(tailscale);
+  const words = document.createElement('div');
+  const buttons = document.createElement('div');
+  buttons.className = 'inline';
+  if (needs && !has) {
+    words.className = 'warn';
+    words.textContent = 'That is a Tailscale address, but Tailscale is not running on this computer. Install it and sign in first.';
+    buttons.append(button('Get Tailscale', () => window.settings.open('tailscale')));
+  } else if (needs) {
+    words.textContent = 'That is a Tailscale address, and Tailscale is running here. Good.';
+  } else {
+    words.textContent = 'Not in the same home as the nest? You both need Tailscale, and the address starts with 100.';
+    if (!has) buttons.append(button('Get Tailscale', () => window.settings.open('tailscale')));
+  }
+  buttons.append(button('Read the guide', () => window.settings.open('guide')));
+  box.append(words, buttons);
+}
+
 function showParts() {
   const m = mode();
   $('nestPart').hidden = m !== 'nest';
@@ -16,21 +74,22 @@ function showParts() {
     ? 'Make one up. Everyone who connects must type the same password.'
     : 'The password chosen on the nest computer.';
   if (!current) return;
+  perchHint();
   $('flockPassword').placeholder = current.hasPassword ? 'A password is saved. Type a new one to change it.' : '';
   const share = $('share');
   share.textContent = '';
   if (m === 'nest') {
+    const home = current.addresses.filter((a) => !tailscale(a));
     const line = document.createElement('div');
-    line.append('On the other computers, choose "His nest is on another computer" and enter this address: ');
+    line.append('On the other computers in your home, choose "His nest is on another computer" and enter this address: ');
     const b = document.createElement('b');
-    // 100.64 to 100.127 is the range Tailscale hands out: the address for friends elsewhere.
-    const tailscale = (a) => { const p = a.split('.').map(Number); return p[0] === 100 && p[1] >= 64 && p[1] <= 127; };
-    b.textContent = current.addresses.map((a) => (tailscale(a) ? `${a} (Tailscale, for friends outside your home)` : a)).join('  or  ') || '(this computer is not on a network)';
+    b.textContent = home.join('  or  ') || '(this computer is not on a home network)';
     line.append(b);
     share.append(line);
     const note = document.createElement('div');
     note.textContent = 'The first time, Windows will ask whether Trinket may use the network. Choose Allow.';
     share.append(note);
+    share.append(tailscalePart());
     if (current.serverError) {
       const warn = document.createElement('div');
       warn.className = 'warn';
@@ -46,6 +105,7 @@ async function load() {
   $('userName').value = current.userName;
   $('nestAddress').value = current.nestAddress;
   $('ignore').value = current.ignore;
+  $('dailyLimit').value = current.dailyLimit;
   $('autoStart').checked = current.autoStart;
   const select = $('backups');
   select.textContent = '';
@@ -62,6 +122,7 @@ async function load() {
 }
 
 for (const radio of document.querySelectorAll('input[name=mode]')) radio.addEventListener('change', showParts);
+$('nestAddress').addEventListener('input', perchHint);
 
 $('save').addEventListener('click', async () => {
   const m = mode();
@@ -84,6 +145,7 @@ $('save').addEventListener('click', async () => {
     flockPassword: $('flockPassword').value,
     nestAddress: $('nestAddress').value,
     ignore: $('ignore').value,
+    dailyLimit: $('dailyLimit').value,
     autoStart: $('autoStart').checked,
   });
   $('apiKey').value = '';

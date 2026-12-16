@@ -18,6 +18,7 @@ function drawList() {
   for (const s of shown) {
     const item = document.createElement('li');
     const button = document.createElement('button');
+    if (s.shinies) button.append('✦ ');
     if (s.favourite) {
       const star = document.createElement('span');
       star.className = 'star';
@@ -31,8 +32,9 @@ function drawList() {
     item.append(button);
     list.append(item);
   }
-  $('count').textContent = subjects.length === 1 ? '1 subject in his stash' : `${subjects.length} subjects in his stash`;
-  if (!subjects.length) $('nothing').textContent = 'His stash is empty. He files things here when someone answers his questions.';
+  const n = subjects.filter((s) => !s.shinies).length;
+  $('count').textContent = n === 1 ? '1 subject in his stash' : `${n} subjects in his stash`;
+  if (!n) $('nothing').textContent = 'His stash is empty. He files things here when someone answers his questions.';
   else if (!shown.length) $('nothing').textContent = 'Nothing in his stash matches that.';
   else $('nothing').textContent = 'Choose a subject to see what he has been told about it.';
 }
@@ -41,7 +43,7 @@ function unsure() {
   sure = false;
   const s = subjects.find((x) => x.slug === current);
   $('forgetAll').className = 'danger';
-  $('forgetAll').textContent = s ? `Forget everything about ${s.name}` : '';
+  $('forgetAll').textContent = !s ? '' : s.shinies ? 'Throw away all his shinies' : `Forget everything about ${s.name}`;
   $('keep').hidden = true;
 }
 
@@ -60,9 +62,10 @@ async function open(slug) {
   if (current !== slug) return;
   const box = $('days');
   box.textContent = '';
+  $('forgetAll').hidden = s.shinies && !days.length;
   for (const d of [...days].reverse()) {
     const heading = document.createElement('h3');
-    heading.textContent = `Told on ${dayLabel(d.day)}`;
+    heading.textContent = `${s.shinies ? 'Given' : 'Told'} on ${dayLabel(d.day)}`;
     const list = document.createElement('ul');
     list.className = 'facts';
     for (const fact of d.facts) {
@@ -71,7 +74,7 @@ async function open(slug) {
       words.textContent = fact;
       const forget = document.createElement('button');
       forget.className = 'forget';
-      forget.textContent = 'Forget this';
+      forget.textContent = s.shinies ? 'Throw away' : 'Forget this';
       forget.addEventListener('click', async () => {
         forget.disabled = true;
         await window.knowledge.forget({ slug, day: d.day, fact });
@@ -96,12 +99,12 @@ $('forgetAll').addEventListener('click', async () => {
     // Asked once: show what will happen and wait for a second press.
     sure = true;
     $('forgetAll').className = 'danger sure';
-    $('forgetAll').textContent = 'Yes, forget all of it';
+    $('forgetAll').textContent = current === '~shinies' ? 'Yes, throw them all away' : 'Yes, forget all of it';
     $('keep').hidden = false;
     return;
   }
   await window.knowledge.forget({ slug: current });
-  await load(null);
+  await load(current === '~shinies' ? current : null);
 });
 window.addEventListener('focus', () => load(current));
 

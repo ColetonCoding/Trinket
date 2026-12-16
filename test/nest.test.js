@@ -382,12 +382,13 @@ test('over the network: anyone in the flock can see what he knows and make him f
   await until(() => events.some((e) => e.type === 'link' && e.state === 'connected'));
 
   const known = await link.knowledge();
-  assert.deepEqual(known.map((k) => [k.slug, k.name, k.favourite]), [['tarkov', 'Escape from Tarkov', true]]);
+  assert.equal(known[0].shinies, true); // his collection of gifts always comes first
+  assert.deepEqual(known.slice(1).map((k) => [k.slug, k.name, k.favourite]), [['tarkov', 'Escape from Tarkov', true]]);
   assert.deepEqual(await link.notesOn('tarkov'), [{ day: '2026-12-01', facts: ['Sam says you escape with loot.', 'Sam says it is hard.'] }]);
   assert.equal(await link.forget({ slug: 'tarkov', day: '2026-12-01', fact: 'Sam says it is hard.' }), true);
   assert.deepEqual((await link.notesOn('tarkov'))[0].facts, ['Sam says you escape with loot.']);
   assert.equal(await link.forget({ slug: 'tarkov' }), true);
-  assert.deepEqual(await link.knowledge(), []);
+  assert.equal((await link.knowledge()).length, 1);
 
   assert.equal(await testNest({ address, password: 'shiny' }), 'ok');
   assert.equal(await testNest({ address, password: 'wrong' }), 'denied');
@@ -442,4 +443,53 @@ test('asked in chat, he writes the note himself and flies it over; his own ideas
   sam.handle.say('tell Nobody hi');
   await until(() => sam.last('speak').text === 'Who is that?');
   assert.equal((s.stash.state().notes || []).length, 0);
+});
+
+test('a reminder waits for its moment, then he brings it; his shinies can be seen and thrown away', async (t) => {
+  const s = setup();
+  t.after(() => s.nest.stop());
+  const sam = s.join('a', 'Sam');
+  await until(() => sam.here());
+  const riley = s.join('b', 'Riley');
+  const at = (minutes) => { const d = new Date(1_000_000_000 + minutes * 60000); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  s.brain.llm.say = async () => ({ text: 'I will!', reminder: { to: 'Sam', text: 'Take the bins out.', at: at(30) } });
+  sam.handle.say('remind me in half an hour to take the bins out');
+  await until(() => (s.stash.state().notes || []).length === 1);
+  s.brain.llm.say = async () => ({ text: 'I will!', reminder: { to: 'Riley', text: 'Dentist.', at: at(90) } });
+  sam.handle.say('and remind Riley in an hour and a half about the dentist');
+  await until(() => (s.stash.state().notes || []).length === 2);
+  sam.handle.dismiss();
+  s.nest.tick();
+  await wait(60);
+  assert.equal(sam.last('note'), undefined); // not yet
+
+  s.tick(31 * 60000);
+  sam.handle.active();
+  riley.handle.active();
+  s.nest.tick();
+  await until(() => sam.last('note'));
+  assert.deepEqual({ ...sam.last('note'), id: 0 }, { type: 'note', id: 0, from: 'Sam', fromId: 'a', text: 'Take the bins out.', reminder: true, own: true });
+  assert.equal(riley.last('note'), undefined);
+  sam.handle.noteRead(sam.last('note').id);
+
+  s.tick(60 * 60000);
+  sam.handle.active();
+  riley.handle.active();
+  s.nest.tick();
+  await until(() => riley.last('note'));
+  assert.equal(riley.last('note').own, false);
+  assert.equal(riley.last('note').from, 'Sam');
+  riley.handle.noteRead(riley.last('note').id);
+  assert.equal(sam.last('notice').text, 'Riley read your reminder.');
+
+  await until(() => !s.nest.busy());
+  s.brain.llm.say = async () => ({ text: 'Ooh!', gift: { name: 'a marble' } });
+  riley.handle.say('here, have this marble');
+  await until(() => (s.stash.state().shinies || []).length === 1);
+  const known = await sam.handle.knowledge();
+  assert.equal(known[0].shinies, true);
+  const days = await sam.handle.notesOn(known[0].slug);
+  assert.deepEqual(days.map((d) => d.facts), [['a marble, from Riley']]);
+  assert.equal(await sam.handle.forget({ slug: known[0].slug, day: days[0].day, fact: 'a marble, from Riley' }), true);
+  assert.deepEqual(await sam.handle.notesOn(known[0].slug), []);
 });

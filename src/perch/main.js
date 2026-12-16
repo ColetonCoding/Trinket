@@ -4,7 +4,7 @@
 //   solo   his nest is on this computer and nobody else connects (the default)
 //   nest   his nest is on this computer and other computers connect to it
 //   perch  his nest is on another computer; this one only shows him when he visits
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, safeStorage, nativeImage, powerMonitor } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, safeStorage, nativeImage, powerMonitor, clipboard } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -84,15 +84,20 @@ function seal(value) {
   return value;
 }
 
+const limitOf = (config) => (Number.isFinite(config.dailyLimit) ? config.dailyLimit : 200); // replies a day
 const userNameOf = (config) => config.userName || os.userInfo().username;
 
 function makeLlm(config) {
   if (FAKE) {
     let n = 0;
     return {
-      async say({ messages, noteTo = [] }) {
+      async say({ messages, noteTo = [], remindFor = [] }) {
         const asked = /^tell (\w+) (.+)$/i.exec(String(messages[messages.length - 1].content).split('says: ').pop());
         if (asked && noteTo.includes(asked[1])) return { text: `Off to ${asked[1]} I go!`, note: { to: asked[1], text: asked[2], asked: true } };
+        const said = String(messages[messages.length - 1].content).split('says: ').pop();
+        if (/^remind me/i.test(said)) { const d = new Date(Date.now() + 4000); const p2 = (x) => String(x).padStart(2, '0'); return { text: '[delighted] I will!', reminder: { to: remindFor[0], text: said.replace(/^remind me (to )?/i, ''), at: `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}` } }; }
+        if (/^here, have (.+)$/i.test(said)) return { text: null, gift: { name: /^here, have (.+)$/i.exec(said)[1] } };
+        if (/^boo/i.test(said)) return '[startled] Caw! Do not do that.';
         n += 1;
         return n % 2 === 1 ? 'Ooh, what is this you have open? I have never seen it before!' : 'Huh! I did not know that.'; },
       async file() { return { subjects: [{ slug: 'escape-from-tarkov', name: 'Escape from Tarkov', summary: 'A game.', facts: ['It is a game about escaping.'], is_the_focused_program: true }] }; },
@@ -462,6 +467,7 @@ function refreshTray() {
   } else if (status.here) {
     items.push({ label: 'Talk to Trinket', click: () => link.poke() });
     if (status.people.length) items.push({ label: 'Send a note with Trinket', click: () => send({ type: 'compose' }) });
+    items.push({ label: 'Go for a walk', click: () => send({ type: 'walk' }) });
   } else {
     items.push({ label: status.at ? `Call Trinket over (he is visiting ${status.at})` : 'Call Trinket over', click: () => link.poke() });
   }
@@ -514,7 +520,7 @@ function connect(config) {
     return;
   }
   const stash = new Stash(nestDir());
-  brain = new Brain({ stash, llm: makeLlm(config), options: FAKE ? { settleMs: 1500, askIdleMs: Number(process.env.TRINKET_FAKE_IDLE) || 30000 } : {} });
+  brain = new Brain({ stash, llm: makeLlm(config), options: { dailyLimit: limitOf(config), ...(FAKE ? { settleMs: 1500, askIdleMs: Number(process.env.TRINKET_FAKE_IDLE) || 30000 } : {}) } });
   brain.on('problem', (d) => console.error('Trinket problem:', d.why, d.error && d.error.message));
   nest = new Nest({ brain, stash });
   if (config.mode === 'nest') {
@@ -581,6 +587,7 @@ function start() {
       hasPassword: !!unseal(c.flockPassword),
       nestAddress: c.nestAddress || '',
       ignore: (c.ignore || []).join('\n'),
+      dailyLimit: limitOf(c),
       autoStart: c.autoStart !== false,
       addresses: localAddresses(),
       port: DEFAULT_PORT,
@@ -596,6 +603,7 @@ function start() {
     c.ignore = String(values.ignore || '').split(/[\n,]/).map((s) => s.trim().replace(/\.exe$/i, '')).filter(Boolean);
     c.nestAddress = String(values.nestAddress || '').trim().slice(0, 200);
     c.autoStart = !!values.autoStart;
+    if (values.dailyLimit !== undefined && values.dailyLimit !== '') c.dailyLimit = Math.max(0, Math.min(100000, Math.round(Number(values.dailyLimit)) || 0));
     const key = String(values.apiKey || '').trim();
     if (key) c.apiKey = seal(key);
     const password = String(values.flockPassword || '').trim();
@@ -612,7 +620,7 @@ function start() {
       return { ok: true, restarting: true };
     }
     ignore = new Set(c.ignore.map((s) => s.toLowerCase()));
-    if (brain) brain.configure({ llm: makeLlm(c) });
+    if (brain) brain.configure({ llm: makeLlm(c), dailyLimit: limitOf(c) });
     link.rename(c.userName);
     return { ok: true, hasKey: !!unseal(c.apiKey) };
   });
@@ -636,6 +644,10 @@ function start() {
     }, 900);
     return done;
   });
+  // The only web pages Trinket ever opens, and only when a button in Settings is pressed.
+  const PAGES = { tailscale: 'https://tailscale.com/download/windows', guide: 'https://github.com/ColetonCoding/Trinket/blob/main/docs/INSTALL.md' };
+  ipcMain.on('settings:open', (_e, what) => { if (Object.hasOwn(PAGES, what)) shell.openExternal(PAGES[what]); });
+  ipcMain.on('settings:copy', (_e, address) => { if (localAddresses().includes(address)) clipboard.writeText(address); });
   ipcMain.on('settings:stash', () => shell.openPath(path.join(nestDir(), 'stash')));
 
   createOverlay();

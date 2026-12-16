@@ -209,3 +209,71 @@ test('a favourite thing keeps him asking', async () => {
   await t.brain.userSaid('It is called the Mosin');
   assert.match(t.events.at(-1)[1].text, /\?/);
 });
+
+test('his mood comes with his words, and is not shown as text', async () => {
+  const t = setup();
+  t.llm.say = async () => '[delighted] A shooter! Tell me everything.';
+  await t.brain.userSaid('it is a shooter');
+  assert.deepEqual(t.events.at(-1), ['speak', { text: 'A shooter! Tell me everything.', mood: 'delighted' }]);
+  t.llm.say = async () => '[grumpy] Hm.';
+  await t.brain.userSaid('ok');
+  assert.deepEqual(t.events.at(-1), ['speak', { text: 'Hm.' }]); // a mood he has no face for
+});
+
+test('while something fills the screen he keeps quiet, and asks once they come out of it', async () => {
+  const t = setup();
+  t.brain.focusChanged({ ...tarkov, full: true });
+  await wait(40);
+  assert.equal(t.calls.say.length, 0);
+  assert.equal(t.brain.quiet(), true);
+  t.brain.focusChanged({ exe: 'explorer', title: '', desc: '' }); // back at the desktop
+  await wait(40);
+  assert.equal(t.calls.say.length, 1);
+  assert.match(t.calls.say[0].messages[0].content, /EscapeFromTarkov/);
+});
+
+test('a daily limit: after that many replies he is too tired until tomorrow', async () => {
+  const t = setup({ dailyLimit: 2 });
+  await t.brain.userSaid('one');
+  await t.brain.userSaid('two');
+  assert.equal(t.calls.say.length, 2);
+  await t.brain.userSaid('three');
+  assert.equal(t.calls.say.length, 2);
+  assert.match(t.events.at(-1)[1].text, /thought out for today/);
+  t.brain.focusChanged(tarkov); // he does not start anything by himself either
+  await wait(30);
+  assert.equal(t.calls.say.length, 2);
+  t.tick(24 * 60 * 60 * 1000);
+  await t.brain.userSaid('good morning');
+  assert.equal(t.calls.say.length, 3);
+  t.brain.configure({ dailyLimit: 0 }); // no limit at all
+  for (let i = 0; i < 4; i += 1) await t.brain.userSaid('more');
+  assert.equal(t.calls.say.length, 7);
+});
+
+test('reminders need a real time still to come; gifts go into his collection', async () => {
+  const t = setup();
+  const reminders = [];
+  t.brain.on('reminder', (r) => reminders.push(r));
+  t.brain.flock = () => ['Riley'];
+  let asked;
+  t.llm.say = async (req) => { asked = req; return { text: '[interested] I will!', reminder: { to: 'Sam', text: 'Take the bins out.', at: '1970-01-12 20:30' } }; };
+  await t.brain.userSaid('remind me at half eight to take the bins out');
+  assert.deepEqual(asked.remindFor, ['Sam', 'Riley']);
+  assert.match(asked.system, /It is Monday 1970-01-12/);
+  assert.deepEqual(reminders, [{ to: 'Sam', text: 'Take the bins out.', at: new Date(1970, 0, 12, 20, 30).getTime() }]);
+  assert.equal(t.events.at(-1)[1].text, 'I will!');
+
+  t.llm.say = async () => ({ text: 'Done!', reminder: { to: 'Sam', text: 'Too late.', at: '1969-12-31 10:00' } });
+  await t.brain.userSaid('remind me yesterday');
+  assert.equal(reminders.length, 1);
+  assert.match(t.events.at(-1)[1].text, /when is that/);
+
+  t.llm.say = async () => ({ text: null, gift: { name: 'a blue bottle cap' } });
+  await t.brain.userSaid('here, have this bottle cap');
+  assert.deepEqual(t.events.at(-1), ['speak', { text: 'For me? A blue bottle cap! I will keep it safe.', mood: 'delighted' }]);
+  assert.deepEqual(t.stash.state().shinies.map((x) => [x.name, x.from]), [['a blue bottle cap', 'Sam']]);
+  t.llm.say = async (req) => { asked = req; return 'Hm.'; };
+  await t.brain.userSaid('what do you have?');
+  assert.match(asked.system, /- a blue bottle cap, from Sam \(1970-01-12\)/);
+});

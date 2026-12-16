@@ -65,29 +65,67 @@ function noteTool(names) {
   };
 }
 
+function reminderTool(names) {
+  return {
+    name: 'set_reminder',
+    description: 'Trinket promises to bring someone a reminder at a set time. Use it when the person asks to be reminded of something, or asks him to remind someone else, and has said when. If they have not said when, do not use this; ask them when. Along with it, write the short line Trinket says to confirm.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        for: { type: 'string', enum: names, description: 'Who should get the reminder. The first name is the person he is talking with.' },
+        message: { type: 'string', description: 'What to remind them of, in one short sentence.' },
+        at: { type: 'string', description: 'When, as local date and 24-hour time in the form YYYY-MM-DD HH:MM, worked out from the current date and time given to you.' },
+      },
+      required: ['for', 'message', 'at'],
+      additionalProperties: false,
+    },
+  };
+}
+
+const GIFT_TOOL = {
+  name: 'keep_gift',
+  description: 'Trinket adds a small thing to his collection of shinies. Use it only when the person clearly gives him an object as a present (for example "here, have this bottle cap"). Not for facts, stories or things merely mentioned. Along with it, write the short line Trinket says about the gift.',
+  input_schema: {
+    type: 'object',
+    properties: { thing: { type: 'string', description: 'The object, in a few words, for example "a blue bottle cap".' } },
+    required: ['thing'],
+    additionalProperties: false,
+  },
+};
+
 function createLlm({ apiKey }) {
   const client = new Anthropic({ apiKey });
 
   return {
     explain,
 
-    // noteTo: names of the other people in the flock. When given, he may decide to carry a
-    // note to one of them; the answer is then { text, note } instead of plain text.
-    async say({ system, messages, noteTo }) {
+    // He may do three things besides talk, when the brain offers them:
+    //   noteTo: [names]     carry a note to one of these people
+    //   remindFor: [names]  bring one of these people a reminder at a set time
+    //   gifts: true         keep a small thing he was given
+    // If he does one, the answer is { text, note | reminder | gift } instead of plain text.
+    async say({ system, messages, noteTo, remindFor, gifts }) {
+      const tools = [];
+      if (noteTo && noteTo.length) tools.push(noteTool(noteTo));
+      if (remindFor && remindFor.length) tools.push(reminderTool(remindFor));
+      if (gifts) tools.push(GIFT_TOOL);
       const r = await client.messages.create({
         model: CHAT_MODEL,
         max_tokens: 2000,
         output_config: { effort: 'low' },
         system,
         messages,
-        ...(noteTo && noteTo.length ? { tools: [noteTool(noteTo)] } : {}),
+        ...(tools.length ? { tools } : {}),
       });
       if (r.stop_reason === 'refusal') return null;
       const text = textOf(r) || null;
-      const use = r.content.find((b) => b.type === 'tool_use' && b.name === 'carry_note');
+      const use = r.content.find((b) => b.type === 'tool_use');
       if (!use) return text;
       const i = use.input || {};
-      return { text, note: { to: i.to, text: i.message, asked: i.the_person_asked_for_this === true } };
+      if (use.name === 'carry_note') return { text, note: { to: i.to, text: i.message, asked: i.the_person_asked_for_this === true } };
+      if (use.name === 'set_reminder') return { text, reminder: { to: i.for, text: i.message, at: i.at } };
+      if (use.name === 'keep_gift') return { text, gift: { name: i.thing } };
+      return text;
     },
 
     async file({ system, content }) {

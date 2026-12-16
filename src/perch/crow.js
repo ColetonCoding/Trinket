@@ -39,11 +39,13 @@ function setPose(name, thenRestAfter) {
   if (!asleep) sleepTimer = setTimeout(() => { if (bubble.hidden && !carried) setPose('sleepy'); }, SLEEP_AFTER);
 }
 
-function talk(words) {
+// He talks with his beak, and wears his mood between the words and for a while after.
+function talk(words, mood) {
+  const shut = ['delighted', 'suspicious', 'startled'].includes(mood) ? mood : 'interested';
   setPose('talking');
   let open = true;
-  talkTimer = setInterval(() => { open = !open; face(open ? 'talking' : 'interested'); }, 170);
-  poseTimer = setTimeout(() => setPose('interested'), Math.min(3200, 700 + words.length * 30));
+  talkTimer = setInterval(() => { open = !open; face(open ? 'talking' : shut); }, 170);
+  poseTimer = setTimeout(() => (shut === 'interested' ? setPose('interested') : setPose(shut, 4000)), Math.min(3200, 700 + words.length * 30));
 }
 
 // ---- little signs of life while nothing is happening ----
@@ -54,8 +56,19 @@ function idleNow() {
   return view === 'none' && !asleep && !carried && !inFlight && !arriving && !hasLetter && !jumping && !walking
     && !crow.classList.contains('away') && !crow.matches(':hover') && !poseTimer;
 }
+// Asleep, with nothing else going on.
+function dozing() {
+  return asleep && view === 'none' && !carried && !inFlight && !arriving && !hasLetter && !jumping && !walking
+    && !crow.classList.contains('away') && !crow.matches(':hover');
+}
+// He wakes, shakes himself, and goes for a walk. Left alone afterwards he dozes off again.
+function wakeForWalk() {
+  if (asleep) setPose('startled', 600);
+  setTimeout(() => { if (idleNow()) stroll(); }, asleep || poseTimer ? 900 : 0);
+}
 function fidget() {
-  if (idleNow()) {
+  if (dozing() && Math.random() < 0.2) wakeForWalk(); // about once every four minutes of sleep
+  else if (idleNow()) {
     const roll = Math.random();
     if (roll < 0.3) stroll();
     else if (roll < 0.55) hop();
@@ -322,6 +335,7 @@ function show(event) {
     return showChip(event.text, 7000);
   }
   if (event.type === 'compose') return openComposer();
+  if (event.type === 'walk') return (dozing() || idleNow() || (view === 'none' && poseTimer)) ? wakeForWalk() : undefined;
   if (event.type === 'stashed') {
     showChip('Tucked away: ' + event.names.join(', '), 6000);
     setPose('delighted', 3500);
@@ -351,7 +365,8 @@ function show(event) {
     openLetter = event;
     hasLetter = true;
     rest();
-    $('letterFrom').textContent = `A note from ${event.from}:`;
+    $('letterFrom').textContent = !event.reminder ? `A note from ${event.from}:` : event.own ? 'You asked me to remind you:' : `${event.from} asked me to remind you:`;
+    $('letterReply').hidden = !!event.own;
     $('letterText').textContent = event.text;
     clearTimeout(autoHide);
     chip.hidden = true;
@@ -374,7 +389,7 @@ function show(event) {
     input.disabled = send.disabled = true;
   } else if (event.type === 'speak') {
     chip.hidden = true;
-    talk(event.text);
+    talk(event.text, event.mood);
     text.classList.remove('dots');
     text.textContent = event.text;
     text.scrollTop = 0;

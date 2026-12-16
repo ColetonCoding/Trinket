@@ -7,7 +7,8 @@ const path = require('path');
 
 // One small PowerShell helper does two jobs and prints a line of JSON whenever something
 // changes:
-//   { exe, title, desc }            the program in focus (checked every two seconds)
+//   { exe, title, desc, full }      the program in focus (checked every two seconds);
+//                                   full: its window covers the whole screen (a game, a film)
 //   { left, top, right, bottom }    where the taskbar is (checked many times a second, on
 //                                   its own thread, so he can ride a self-hiding taskbar)
 const SCRIPT = String.raw`
@@ -22,6 +23,29 @@ public class TrinketFocus {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+  [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int Size; public RECT Monitor; public RECT Work; public uint Flags; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+  [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO info);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  // Does this window cover its whole screen, edge to edge? A maximised window does not
+  // (it leaves the taskbar, or hangs a few pixels over the edges); the desktop does not count.
+  public static bool IsFull(IntPtr h) {
+    try {
+      if (h == IntPtr.Zero) return false;
+      StringBuilder cls = new StringBuilder(64);
+      GetClassName(h, cls, 64);
+      string c = cls.ToString();
+      if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return false;
+      RECT r;
+      if (!GetWindowRect(h, out r)) return false;
+      MONITORINFO info = new MONITORINFO();
+      info.Size = Marshal.SizeOf(typeof(MONITORINFO));
+      if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref info)) return false;
+      return r.Left == info.Monitor.Left && r.Top == info.Monitor.Top && r.Right == info.Monitor.Right && r.Bottom == info.Monitor.Bottom;
+    } catch (Exception) { return false; }
+  }
 }
 public class TrinketTaskbar {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
@@ -70,7 +94,7 @@ while ($true) {
     $name = $p.ProcessName
     try { $desc = $p.MainModule.FileVersionInfo.FileDescription } catch { $desc = '' }
   }
-  $line = @{ exe = "$name"; title = $sb.ToString(); desc = "$desc" } | ConvertTo-Json -Compress
+  $line = @{ exe = "$name"; title = $sb.ToString(); desc = "$desc"; full = [TrinketFocus]::IsFull($h) } | ConvertTo-Json -Compress
   if ($line -ne $last) { $last = $line; [Console]::Out.WriteLine($line) }
   Start-Sleep -Milliseconds 2000
 }

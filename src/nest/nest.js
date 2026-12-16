@@ -51,6 +51,8 @@ function sentAway(text) {
   return Math.max(5, Math.min(24 * 60, minutes));
 }
 
+const SHINIES = '~shinies';
+
 class Nest extends EventEmitter {
   constructor({ brain, stash, options = {} }) {
     super();
@@ -72,6 +74,7 @@ class Nest extends EventEmitter {
     }
     brain.flock = () => this._others(this.location).map((p) => p.name);
     brain.on('note', (note) => this._noteFromChat(note));
+    brain.on('reminder', (r) => this._reminderFromChat(r));
     brain.on('ended', (result) => {
       this._score(this.location, result || {});
       this._afterConversation();
@@ -88,9 +91,30 @@ class Nest extends EventEmitter {
   }
 
   knowledge() {
-    return this.stash.subjects()
+    const subjects = this.stash.subjects()
       .map((s) => ({ slug: s.slug, name: s.name, summary: s.summary || '', favourite: !!s.favourite, updated: s.updated || s.created || '' }))
       .sort((a, b) => a.name.localeCompare(b.name));
+    // His collection of small gifts is shown as the first thing he knows about.
+    return [{ slug: SHINIES, name: 'His shinies', summary: 'Small things the flock has given him. To give him one, tell him so: "here, have this bottle cap".', favourite: false, shinies: true }, ...subjects];
+  }
+
+  _shinies() {
+    const days = [];
+    for (const x of this.stash.state().shinies || []) {
+      const day = new Date(x.at).toISOString().slice(0, 10);
+      let entry = days.find((d) => d.day === day);
+      if (!entry) days.push((entry = { day, facts: [] }));
+      entry.facts.push(`${x.name}, from ${x.from}`);
+    }
+    return days;
+  }
+
+  _dropShiny(day, fact) {
+    const state = this.stash.state();
+    const before = (state.shinies || []).length;
+    state.shinies = (state.shinies || []).filter((x) => fact && !(new Date(x.at).toISOString().slice(0, 10) === day && `${x.name}, from ${x.from}` === fact));
+    this.stash.saveState(state);
+    return state.shinies.length < before;
   }
 
   // Busy in any way that means he should not be sent somewhere else right now.
@@ -140,9 +164,10 @@ class Nest extends EventEmitter {
       // His stash, for the "What Trinket knows" window. Everyone in the flock may look, and
       // may make him forget something.
       knowledge: async () => (mine() ? this.knowledge() : []),
-      notesOn: async (slug) => (mine() ? this.stash.entries(String(slug)) : []),
+      notesOn: async (slug) => (!mine() ? [] : slug === SHINIES ? this._shinies() : this.stash.entries(String(slug))),
       forget: async ({ slug, day, fact } = {}) => {
         if (!mine()) return false;
+        if (slug === SHINIES) return this._dropShiny(String(day), fact ? String(fact) : '');
         return fact ? this.stash.forgetFact(String(slug), String(day), String(fact)) : this.stash.forgetSubject(String(slug));
       },
       dismiss: () => {
@@ -233,11 +258,12 @@ class Nest extends EventEmitter {
     }
   }
 
-  _keepNote({ fromId, from, to, text }) {
+  _keepNote({ fromId, from, to, text, notBefore }) {
     const state = this.stash.state();
-    const id = `${this.now().toString(36)}-${Math.floor(this.random() * 1e9).toString(36)}`;
+    this._noteCount = (this._noteCount || 0) + 1;
+    const id = `${this.now().toString(36)}-${Math.floor(this.random() * 1e9).toString(36)}-${this._noteCount}`;
     state.notes = (state.notes || []).slice(-(this.o.maxNotes - 1));
-    state.notes.push({ id, fromId, from, to, text, at: this.now() });
+    state.notes.push({ id, fromId, from, to, text, at: this.now(), ...(notBefore ? { notBefore, reminder: true } : {}) });
     this.stash.saveState(state);
     return state.notes[state.notes.length - 1];
   }
@@ -247,6 +273,16 @@ class Nest extends EventEmitter {
     return Object.entries(this.stash.state().people || {})
       .filter(([other]) => other !== id)
       .map(([other, p]) => ({ id: other, name: p.name }));
+  }
+
+  // In conversation he promised a reminder: a note that waits for its moment. It may be
+  // for the person he is talking with.
+  _reminderFromChat({ to, text, at }) {
+    const here = this.location;
+    const sender = this.devices.get(here);
+    if (!sender) return;
+    const reader = sender.name === to ? { id: here } : this._others(here).find((p) => p.name === to);
+    if (reader) this._keepNote({ fromId: here, from: sender.name, to: reader.id, text, notBefore: at });
   }
 
   // In conversation he decided to carry a note: because he was asked to, or on his own idea.
@@ -269,7 +305,7 @@ class Nest extends EventEmitter {
     const now = this.now();
     const note = (this.stash.state().notes || []).find((n) => {
       const d = this.devices.get(n.to);
-      return d && !this.shooUntil(n.to) && now - d.lastActive < this.o.activeMs && (n.retryAt || 0) <= now;
+      return d && !this.shooUntil(n.to) && now - d.lastActive < this.o.activeMs && (n.retryAt || 0) <= now && (n.notBefore || 0) <= now;
     });
     if (!note) return false;
     const reader = this.devices.get(note.to);
@@ -287,7 +323,7 @@ class Nest extends EventEmitter {
   _handOver(note) {
     this.reading = note.id;
     this._syncPause();
-    this._sendTo(note.to, { type: 'note', id: note.id, from: note.from, fromId: note.fromId, text: note.text });
+    this._sendTo(note.to, { type: 'note', id: note.id, from: note.from, fromId: note.fromId, text: note.text, ...(note.reminder ? { reminder: true, own: note.fromId === note.to } : {}) });
     clearTimeout(this._readTimer);
     this._readTimer = setTimeout(() => {
       // Nobody took it. Keep the note and try again later.
@@ -312,7 +348,7 @@ class Nest extends EventEmitter {
     this.reading = null;
     this._syncPause();
     const reader = this.devices.get(readerId);
-    if (note && reader) this._sendTo(note.fromId, { type: 'notice', text: `${reader.name} read your note.` });
+    if (note && reader && note.fromId !== readerId) this._sendTo(note.fromId, { type: 'notice', text: `${reader.name} read your ${note.reminder ? 'reminder' : 'note'}.` });
     this._deliverNext();
   }
 

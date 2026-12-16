@@ -91,7 +91,7 @@ function serveNest({ nest, password, port = DEFAULT_PORT, onError, maxTries = 5,
         return;
       }
 
-      if (m.type === 'focus') handle.focus({ exe: text(m.exe, 120), title: text(m.title, 300), desc: text(m.desc, 120) });
+      if (m.type === 'focus') handle.focus({ exe: text(m.exe, 120), title: text(m.title, 300), desc: text(m.desc, 120), full: m.full === true });
       else if (m.type === 'active') handle.active();
       else if (m.type === 'say') handle.say(text(m.text, 500));
       else if (m.type === 'typing') handle.typing();
