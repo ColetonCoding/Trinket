@@ -81,6 +81,11 @@ function serveNest({ nest, password, port = DEFAULT_PORT, onError, maxTries = 5,
         if (!id) return socket.close();
         strikes.delete(ip);
         admitted();
+        if (m.probe) {
+          // Only checking that the address and password work: answer, and hang up.
+          send({ type: 'welcome' });
+          return socket.close();
+        }
         handle = nest.join({ id, name: text(m.name, 40), send });
         send({ type: 'welcome' });
         return;
@@ -97,6 +102,14 @@ function serveNest({ nest, password, port = DEFAULT_PORT, onError, maxTries = 5,
       else if (m.type === 'compose') handle.compose(!!m.on);
       else if (m.type === 'note') handle.note({ to: text(m.to, 64), text: text(m.text, 500) });
       else if (m.type === 'noteRead') handle.noteRead(text(m.id, 64));
+      else if (m.type === 'ask') {
+        // Questions about his stash; each gets one answer carrying the same number.
+        const req = Number(m.req) || 0;
+        const reply = (data) => send({ type: 'answer', req, data });
+        if (m.what === 'knowledge') handle.knowledge().then(reply);
+        else if (m.what === 'notes') handle.notesOn(text(m.slug, 80)).then(reply);
+        else if (m.what === 'forget') handle.forget({ slug: text(m.slug, 80), day: text(m.day, 40), fact: m.fact ? text(m.fact, 2000) : '' }).then(reply);
+      }
     });
 
     socket.on('close', () => {

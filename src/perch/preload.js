@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('trinket', {
   flyGo: () => ipcRenderer.invoke('fly:go'),
   flyEnd: () => ipcRenderer.send('fly:end'),
   walkPlan: () => ipcRenderer.invoke('walk:plan'),
+  walkTurn: () => ipcRenderer.invoke('walk:turn'),
   walkGo: () => ipcRenderer.invoke('walk:go'),
   walkStop: () => ipcRenderer.send('walk:stop'),
   compose: (on) => ipcRenderer.send('compose', on),

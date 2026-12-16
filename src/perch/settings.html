@@ -24,6 +24,13 @@
   button.plain { background: transparent; color: #23212b; }
   #status { color: #2c6b3f; font-weight: 600; }
   #status.warn { color: #9a3412; }
+  button.small { padding: 5px 12px; font-size: 13px; }
+  #testPart { margin-top: 10px; display: flex; gap: 10px; align-items: center; }
+  #testResult { font-size: 13px; font-weight: 600; color: #2c6b3f; }
+  #testResult.warn { color: #9a3412; }
+  .inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  select { font: inherit; padding: 6px 8px; border: 1px solid #b9b5c4; border-radius: 6px; background: #fff; }
+  button.sure { background: #9a3412; border-color: #9a3412; color: #fff; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -58,6 +65,11 @@
     <input id="flockPassword" type="password" autocomplete="off" spellcheck="false">
   </div>
 
+  <div id="testPart">
+    <button id="test" class="plain small" type="button">Test the connection</button>
+    <span id="testResult" role="status"></span>
+  </div>
+
   <div id="keyPart">
     <label class="field" for="apiKey">Trinket's key</label>
     <p class="hint">An Anthropic API key from console.anthropic.com. It lets him think. Only the nest needs it.</p>
@@ -67,6 +79,17 @@
   <label class="field" for="ignore">Programs he should never know about</label>
   <p class="hint">One program name per line, for example <b>chrome</b>. These never leave this computer.</p>
   <textarea id="ignore" spellcheck="false"></textarea>
+
+  <div id="backupPart">
+    <label class="field" for="backups">Copies of his memory</label>
+    <p class="hint">A copy is kept on this computer each day, for two weeks. Putting one back replaces what he knows now with what he knew then.</p>
+    <div class="inline">
+      <select id="backups"></select>
+      <button id="restore" class="plain small" type="button">Put this copy back</button>
+      <button id="restoreNo" class="plain small" type="button" hidden>Never mind</button>
+    </div>
+    <p class="hint" id="noBackups" hidden>No copies yet.</p>
+  </div>
 
   <label class="choice" style="margin-top:14px"><input type="checkbox" id="autoStart"> <div>Start Trinket when Windows starts</div></label>
 

@@ -14,7 +14,8 @@ const { Brain } = require('../brain/brain');
 const { createLlm } = require('../brain/llm');
 const { Nest } = require('../nest/nest');
 const { serveNest, DEFAULT_PORT } = require('../nest/server');
-const { connectToNest } = require('./remote');
+const { connectToNest, testNest } = require('./remote');
+const { backupIfDue, listBackups, restoreBackup } = require('../nest/backup');
 const { watchFocus } = require('./focus');
 
 const FAKE = process.env.TRINKET_FAKE === '1'; // development only: no Claude, pretend focus changes
@@ -23,6 +24,7 @@ const HEIGHT = 440;
 
 let overlay = null;
 let settingsWindow = null;
+let knowledgeWindow = null;
 let tray = null;
 let watcher = null;
 let brain = null; // only in solo and nest mode
@@ -45,6 +47,7 @@ let walk = null; // a stroll along the bottom of the screen that is planned or u
 
 const configFile = () => path.join(app.getPath('userData'), 'config.json');
 const nestDir = () => path.join(app.getPath('userData'), 'nest');
+const backupsDir = () => path.join(app.getPath('userData'), 'backups');
 
 function loadConfig() {
   let c = {};
@@ -141,23 +144,45 @@ function place() {
 // the taskbar): if he was put down somewhere higher, he stays on his perch.
 const WALK_SPEED = 112; // pixels a second, matched to the stride of his walk frames
 
+// Where he stands is what matters, not where his window is: his window reaches further to
+// one side (where his bubble goes) than the other. Near the left edge the bubble has to be
+// on his right, near the right edge on his left, so he may need to turn the window around.
+const crowOffset = (flip) => (flip ? CROW_FLIPPED_X : CROW_X);
+const EDGE = CROW_FLIPPED_X; // how close his middle may come to either edge
+
 function planWalk() {
   if (!overlay || overlay.isDestroyed() || carrying || flight || walk) return null;
   const home = homeBounds();
   const area = screen.getDisplayMatching({ x: home.x, y: home.y, width: WIDTH, height: HEIGHT }).workArea;
   const floor = area.y + area.height - HEIGHT;
   if (Math.abs(home.y - floor) > 2) return null;
-  const min = area.x;
-  const max = area.x + area.width - WIDTH;
-  if (max - min < 200) return null;
-  let to = home.x;
-  for (let tries = 0; tries < 8 && Math.abs(to - home.x) < 150; tries++) {
+  const min = area.x + EDGE;
+  const max = area.x + area.width - EDGE;
+  if (max - min < 300) return null;
+  const from = home.x + crowOffset(home.flip);
+  let to = from;
+  for (let tries = 0; tries < 8 && Math.abs(to - from) < 150; tries++) {
     const step = (150 + Math.random() * 450) * (Math.random() < 0.5 ? -1 : 1);
-    to = Math.round(Math.max(min, Math.min(max, home.x + step)));
+    to = Math.round(Math.max(min, Math.min(max, from + step)));
   }
-  if (Math.abs(to - home.x) < 150) return null;
-  walk = { from: home.x, to, y: floor, flip: home.flip, ms: (Math.abs(to - home.x) / WALK_SPEED) * 1000, timer: null, done: null };
-  return { right: to > home.x };
+  if (Math.abs(to - from) < 150) return null;
+  walk = { area, from, to, crow: from, y: floor, flip: fits(to, home.flip, area), ms: (Math.abs(to - from) / WALK_SPEED) * 1000, timer: null, done: null };
+  return { right: to > from, turn: walk.flip !== home.flip, flip: walk.flip };
+}
+
+// Which way round his window must be for it (and so his bubble) to be on screen when he
+// stands at this spot. Keeps the way it is when either would do.
+function fits(crow, flip, area) {
+  if (crow - CROW_X < area.x) return true;
+  if (crow + CROW_X > area.x + area.width) return false;
+  return flip;
+}
+
+// Turns his window around for the walk ahead, without moving him.
+function turnForWalk() {
+  const w = walk;
+  if (!w || overlay.isDestroyed()) return;
+  overlay.setBounds({ x: w.crow - crowOffset(w.flip), y: w.y, width: WIDTH, height: HEIGHT });
 }
 
 function goWalk() {
@@ -165,11 +190,12 @@ function goWalk() {
     const w = walk;
     if (!w || w.timer) return resolve();
     w.done = resolve;
+    w.moved = true;
     const start = Date.now();
     w.timer = setInterval(() => {
       const t = Math.min(1, (Date.now() - start) / w.ms);
-      w.x = Math.round(w.from + (w.to - w.from) * t);
-      if (!overlay.isDestroyed()) overlay.setBounds({ x: w.x, y: w.y, width: WIDTH, height: HEIGHT });
+      w.crow = Math.round(w.from + (w.to - w.from) * t);
+      if (!overlay.isDestroyed()) overlay.setBounds({ x: w.crow - crowOffset(w.flip), y: w.y, width: WIDTH, height: HEIGHT });
       if (t >= 1) stopWalk();
     }, 16);
   });
@@ -181,12 +207,15 @@ function stopWalk() {
   if (!w) return;
   walk = null;
   clearInterval(w.timer);
-  if (Number.isFinite(w.x)) {
-    spot = { x: w.x, y: w.y, flip: w.flip };
+  if (w.moved) {
+    // Stopped part-way, his window may hang off the screen: turn it whichever way fits here.
+    const flip = fits(w.crow, w.flip, w.area);
+    spot = { x: w.crow - crowOffset(flip), y: w.y, flip };
     const config = loadConfig();
     config.spot = spot;
     saveConfig(config);
   }
+  place();
   if (w.done) w.done();
 }
 
@@ -331,6 +360,21 @@ function openSettings() {
   settingsWindow.loadFile(path.join(__dirname, 'settings.html'));
 }
 
+function openKnowledge() {
+  if (knowledgeWindow && !knowledgeWindow.isDestroyed()) return knowledgeWindow.focus();
+  knowledgeWindow = new BrowserWindow({
+    width: 780,
+    height: 600,
+    minWidth: 560,
+    minHeight: 380,
+    title: 'What Trinket knows',
+    autoHideMenuBar: true,
+    icon: path.join(__dirname, '../../assets/icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload-knowledge.js') },
+  });
+  knowledgeWindow.loadFile(path.join(__dirname, 'knowledge.html'));
+}
+
 // ---- the icon near the clock --------------------------------------------------------
 
 function refreshTray() {
@@ -372,7 +416,7 @@ function refreshTray() {
   }
   if (spot) items.push({ label: 'Put Trinket back in his corner', click: backToCorner });
   items.push({ type: 'separator' });
-  if (config.mode !== 'perch') items.push({ label: "Open Trinket's stash", click: () => shell.openPath(path.join(nestDir(), 'stash')) });
+  if (!offline) items.push({ label: 'What Trinket knows', click: openKnowledge });
   items.push({ label: 'Settings', click: openSettings });
   items.push({ type: 'separator' });
   items.push({ label: `Trinket version ${app.getVersion()}`, enabled: false });
@@ -421,6 +465,17 @@ function connect(config) {
     });
   }
   link = nest.join({ ...me, send: onNestEvent });
+
+  // A dated copy of his memory, once a day.
+  const backup = () => {
+    try {
+      backupIfDue(nestDir(), backupsDir());
+    } catch (e) {
+      console.error('backup:', e.message);
+    }
+  };
+  backup();
+  setInterval(backup, 60 * 60 * 1000);
 }
 
 function start() {
@@ -441,12 +496,16 @@ function start() {
   ipcMain.handle('fly:go', () => fly());
   ipcMain.on('fly:end', endFlight);
   ipcMain.handle('walk:plan', () => planWalk());
+  ipcMain.handle('walk:turn', () => turnForWalk());
   ipcMain.handle('walk:go', () => goWalk());
   ipcMain.on('walk:stop', stopWalk);
   ipcMain.on('compose', (_e, on) => link.compose(!!on));
   ipcMain.on('note', (_e, note) => link.note({ to: String(note.to), text: String(note.text).slice(0, 500) }));
   ipcMain.on('noteRead', (_e, id) => link.noteRead(String(id)));
   ipcMain.handle('people', () => status.people);
+  ipcMain.handle('know:list', () => link.knowledge());
+  ipcMain.handle('know:notes', (_e, slug) => link.notesOn(String(slug)));
+  ipcMain.handle('know:forget', (_e, what) => link.forget({ slug: String(what.slug), day: what.day, fact: what.fact }));
   ipcMain.handle('ready', () => ({ away: !status.here, flip: !!(spot && spot.flip) }));
 
   ipcMain.handle('settings:get', () => {
@@ -462,6 +521,7 @@ function start() {
       addresses: localAddresses(),
       port: DEFAULT_PORT,
       serverError: status.serverError,
+      backups: nest ? listBackups(backupsDir()) : [],
     };
   });
   ipcMain.handle('settings:save', (_e, values) => {
@@ -492,6 +552,26 @@ function start() {
     link.rename(c.userName);
     return { ok: true, hasKey: !!unseal(c.apiKey) };
   });
+  ipcMain.handle('settings:test', (_e, values) => {
+    const c = loadConfig();
+    return testNest({ address: String(values.address || ''), password: String(values.password || '').trim() || unseal(c.flockPassword) });
+  });
+  ipcMain.handle('settings:restore', (_e, day) => {
+    if (!nest) return false;
+    nest.stop();
+    let done = false;
+    try {
+      done = restoreBackup(nestDir(), backupsDir(), String(day));
+    } catch (e) {
+      console.error('restore:', e.message);
+    }
+    // Start again so he reads his restored memory from scratch.
+    setTimeout(() => {
+      app.relaunch();
+      app.exit(0);
+    }, 900);
+    return done;
+  });
   ipcMain.on('settings:stash', () => shell.openPath(path.join(nestDir(), 'stash')));
 
   createOverlay();
@@ -512,6 +592,8 @@ function start() {
     if (powerMonitor.getSystemIdleTime() < 90) link.active();
   }, 30000);
 
+  if (FAKE && process.env.TRINKET_FAKE_OPEN === 'knowledge') openKnowledge();
+  if (FAKE && process.env.TRINKET_FAKE_OPEN === 'settings') openSettings();
   if (FAKE) {
     const fake = process.env.TRINKET_FAKE_FOCUS || 'EscapeFromTarkov';
     setTimeout(() => report({ exe: fake, title: fake, desc: '' }), 1000);

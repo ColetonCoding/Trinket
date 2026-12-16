@@ -95,7 +95,8 @@ To run from source: `npm install`, then `npm start`. Tests: `npm test`.
 
 Left alone, Trinket sometimes strolls along the bottom of the screen to a new spot. He
 stops if you point at him or he has something to say. **Put Trinket back in his corner**
-in the tray menu sends him home. If you carried him up onto something, he stays put.
+in the tray menu sends him home. If you carried him up onto something, he stays put. He can walk the whole width of the
+screen; near an edge his bubble swaps to his other side.
 
 ## News from the flock
 
@@ -104,6 +105,24 @@ person he just left is doing, and a question about something he was told about i
 does this for things he has been taught about, he passes on the subject's name and never a
 window title, and programs on someone's ignore list are never mentioned because he never
 hears of them. At most once every half hour.
+
+## What Trinket knows
+
+Right-click his icon near the clock and choose **What Trinket knows**, on any computer.
+It lists every subject in his stash and what he was told about each, by day. **Forget this**
+removes one thing; **Forget everything about...** removes the subject, and he will treat
+that program as new the next time he sees it. Everyone in the flock can look and forget.
+
+## Copies of his memory
+
+The nest computer keeps a copy of everything he knows each day, for two weeks. In Settings
+there, **Copies of his memory** lets you put one back. The copies are on the same computer
+(`%APPDATA%\\Trinket\\backups`), so they protect against mistakes, not against losing the
+computer; copy that folder somewhere else now and then if his memory matters to you.
+
+## Friends outside your home
+
+See [docs/FRIENDS.md](docs/FRIENDS.md).
 
 ## Sending him away
 

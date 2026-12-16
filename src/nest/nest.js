@@ -85,6 +85,12 @@ class Nest extends EventEmitter {
     clearTimeout(this._holdTimer);
   }
 
+  knowledge() {
+    return this.stash.subjects()
+      .map((s) => ({ slug: s.slug, name: s.name, summary: s.summary || '', favourite: !!s.favourite, updated: s.updated || s.created || '' }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   // Busy in any way that means he should not be sent somewhere else right now.
   busy() {
     return this.flying || this.brain.isBusy() || !!this.reading || this.holding;
@@ -129,6 +135,14 @@ class Nest extends EventEmitter {
         this.brain.userSaid(text);
       },
       typing: () => mine() && this.location === id && this.brain.stillTyping(),
+      // His stash, for the "What Trinket knows" window. Everyone in the flock may look, and
+      // may make him forget something.
+      knowledge: async () => (mine() ? this.knowledge() : []),
+      notesOn: async (slug) => (mine() ? this.stash.entries(String(slug)) : []),
+      forget: async ({ slug, day, fact } = {}) => {
+        if (!mine()) return false;
+        return fact ? this.stash.forgetFact(String(slug), String(day), String(fact)) : this.stash.forgetSubject(String(slug));
+      },
       dismiss: () => {
         if (mine() && this.location === id) this.brain.dismiss();
       },

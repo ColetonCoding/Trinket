@@ -7,7 +7,7 @@ const { Stash } = require('../src/brain/stash');
 const { Brain } = require('../src/brain/brain');
 const { Nest, sentAway } = require('../src/nest/nest');
 const { serveNest } = require('../src/nest/server');
-const { connectToNest } = require('../src/perch/remote');
+const { connectToNest, testNest } = require('../src/perch/remote');
 const { session, newNonce } = require('../src/nest/seal');
 const WebSocket = require('ws');
 
@@ -364,4 +364,36 @@ test('now and then he arrives with news of the person he just left, and a questi
   await until(() => sam.here());
   await wait(40);
   assert.equal(s.said.filter((r) => /flown over/.test(r.messages[0].content)).length, 1);
+});
+
+test('over the network: anyone in the flock can see what he knows and make him forget; the connection test tells the truth', async (t) => {
+  const s = setup();
+  s.stash.file({ slug: 'tarkov', name: 'Escape from Tarkov', summary: 'A shooter.', facts: ['Sam says you escape with loot.', 'Sam says it is hard.'], favourite: true, when: new Date('2026-12-01T10:00:00Z') });
+  const server = serveNest({ nest: s.nest, password: 'shiny', port: 0 });
+  await until(() => server.address());
+  const address = `127.0.0.1:${server.address().port}`;
+  const events = [];
+  const link = connectToNest({ address, password: 'shiny', id: 'b', name: 'Riley', onEvent: (e) => events.push(e) });
+  t.after(async () => {
+    link.leave();
+    s.nest.stop();
+    await server.close();
+  });
+  await until(() => events.some((e) => e.type === 'link' && e.state === 'connected'));
+
+  const known = await link.knowledge();
+  assert.deepEqual(known.map((k) => [k.slug, k.name, k.favourite]), [['tarkov', 'Escape from Tarkov', true]]);
+  assert.deepEqual(await link.notesOn('tarkov'), [{ day: '2026-12-01', facts: ['Sam says you escape with loot.', 'Sam says it is hard.'] }]);
+  assert.equal(await link.forget({ slug: 'tarkov', day: '2026-12-01', fact: 'Sam says it is hard.' }), true);
+  assert.deepEqual((await link.notesOn('tarkov'))[0].facts, ['Sam says you escape with loot.']);
+  assert.equal(await link.forget({ slug: 'tarkov' }), true);
+  assert.deepEqual(await link.knowledge(), []);
+
+  assert.equal(await testNest({ address, password: 'shiny' }), 'ok');
+  assert.equal(await testNest({ address, password: 'wrong' }), 'denied');
+  assert.equal(await testNest({ address: '127.0.0.1:9', password: 'shiny', timeoutMs: 1500 }), 'unreachable');
+  assert.equal(await testNest({ address: '', password: 'shiny' }), 'unset');
+  await wait(50);
+  assert.deepEqual([...s.nest.devices.keys()], ['b']);
+  assert.deepEqual(Object.keys(s.stash.state().people), ['b']); // the test never joined the flock
 });

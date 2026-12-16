@@ -118,6 +118,16 @@ async function stroll() {
   if (!plan) return;
   if (!idleNow()) return window.trinket.walkStop(); // something came up while he was deciding
   walking = true;
+  if (plan.turn) {
+    // His window turns around so his bubble will have room where he is going. He vanishes
+    // for an instant while it does, so he is never seen in the wrong place.
+    crow.classList.add('turning');
+    await window.trinket.walkTurn();
+    document.body.classList.toggle('flip', plan.flip);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    crow.classList.remove('turning');
+    if (!walking) return;
+  }
   let frame = 0;
   setAction(WALK_FRAMES[0], plan.right ? 'right' : 'left');
   action.classList.add('walking');

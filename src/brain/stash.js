@@ -133,6 +133,46 @@ class Stash {
     return Object.entries(idx.subjects).map(([slug, s]) => ({ slug, ...s }));
   }
 
+  // What he has been told about a subject, grouped by the day he heard it.
+  entries(slug) {
+    if (!this._has(slug)) return [];
+    const days = [];
+    for (const line of this.notes(slug).split('\n')) {
+      const day = line.match(/^## (.+)$/);
+      if (day) days.push({ day: day[1].trim(), facts: [] });
+      else if (line.startsWith('- ') && days.length) days[days.length - 1].facts.push(line.slice(2).trim());
+    }
+    return days.filter((d) => d.facts.length);
+  }
+
+  _has(slug) {
+    return typeof slug === 'string' && slug === slugify(slug) && !!this.index().subjects[slug];
+  }
+
+  // Forget one thing he was told. Forgetting the last one forgets the subject.
+  forgetFact(slug, day, fact) {
+    const days = this.entries(slug);
+    const entry = days.find((d) => d.day === day && d.facts.includes(fact));
+    if (!entry) return false;
+    entry.facts.splice(entry.facts.indexOf(fact), 1);
+    const left = days.filter((d) => d.facts.length);
+    if (!left.length) return this.forgetSubject(slug);
+    const name = this.index().subjects[slug].name;
+    const text = `# ${name}\n` + left.map((d) => `\n## ${d.day}\n` + d.facts.map((f) => `- ${f}`).join('\n') + '\n').join('');
+    fs.writeFileSync(path.join(this.dir, slug, 'notes.md'), text);
+    return true;
+  }
+
+  // Forget a subject entirely. If he sees that program again, it is new to him.
+  forgetSubject(slug) {
+    if (!this._has(slug)) return false;
+    const idx = this.index();
+    delete idx.subjects[slug];
+    this._writeJson(path.join(this.dir, 'index.json'), idx);
+    fs.rmSync(path.join(this.dir, slug), { recursive: true, force: true });
+    return true;
+  }
+
   findByApp(appKey) {
     return this.subjects().find((s) => (s.apps || []).includes(appKey)) || null;
   }

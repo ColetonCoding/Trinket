@@ -23,6 +23,23 @@ function connectToNest({ address, password, id, name, onEvent }) {
   let retry = null;
   let state = '';
   let line = null; // the encrypted line, once both sides have knocked
+  let asked = 0;
+  const answers = new Map(); // questions about his stash that are waiting for their answer
+
+  // Ask the nest something and wait for the reply (or give up after a few seconds).
+  const ask = (what, extra, fallback) => new Promise((resolve) => {
+    if (state !== 'connected') return resolve(fallback);
+    const req = ++asked;
+    const timer = setTimeout(() => {
+      answers.delete(req);
+      resolve(fallback);
+    }, 8000);
+    answers.set(req, (data) => {
+      clearTimeout(timer);
+      resolve(data);
+    });
+    send({ type: 'ask', req, what, ...extra });
+  });
 
   const setState = (next) => {
     if (next === state) return;
@@ -66,6 +83,10 @@ function connectToNest({ address, password, id, name, onEvent }) {
       if (event.type === 'welcome') {
         setState('connected');
         if (lastFocus) send({ type: 'focus', ...lastFocus });
+      } else if (event.type === 'answer') {
+        const done = answers.get(event.req);
+        answers.delete(event.req);
+        if (done) done(event.data);
       } else {
         onEvent(event);
       }
@@ -101,6 +122,9 @@ function connectToNest({ address, password, id, name, onEvent }) {
     compose: (on) => send({ type: 'compose', on }),
     note: ({ to, text }) => send({ type: 'note', to, text }),
     noteRead: (noteId) => send({ type: 'noteRead', id: noteId }),
+    knowledge: () => ask('knowledge', {}, []),
+    notesOn: (slug) => ask('notes', { slug }, []),
+    forget: ({ slug, day, fact }) => ask('forget', { slug, day, fact }, false),
     leave: () => {
       stopped = true;
       clearTimeout(retry);
@@ -109,4 +133,45 @@ function connectToNest({ address, password, id, name, onEvent }) {
   };
 }
 
-module.exports = { connectToNest, parseAddress };
+// One try at reaching a nest, for the "Test the connection" button. Resolves to
+//   'ok' | 'denied' | 'locked' | 'old' (something answered, but not a current Trinket) |
+//   'unreachable' | 'unset'
+function testNest({ address, password, timeoutMs = 6000 }) {
+  return new Promise((resolve) => {
+    const url = parseAddress(address);
+    if (!url) return resolve('unset');
+    let result = 'unreachable';
+    let line = null;
+    const socket = new WebSocket(url, { handshakeTimeout: timeoutMs });
+    const timer = setTimeout(() => socket.terminate(), timeoutMs);
+    socket.on('open', () => { result = 'old'; });
+    socket.on('message', (raw, isBinary) => {
+      if (isBinary) {
+        const m = line && line.open(raw);
+        if (m && m.type === 'welcome') result = 'ok';
+        return socket.close();
+      }
+      let m = null;
+      try {
+        m = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+      if (m && m.type === 'knock' && !line && validNonce(m.nonce)) {
+        const nonce = newNonce();
+        socket.send(JSON.stringify({ type: 'knock', nonce }));
+        line = session(password, m.nonce, nonce, 'perch');
+        socket.send(line.seal({ type: 'hello', id: 'test', name: 'connection test', probe: true }));
+      } else if (m && (m.type === 'denied' || m.type === 'locked')) {
+        result = m.type;
+      }
+    });
+    socket.on('error', () => {});
+    socket.on('close', () => {
+      clearTimeout(timer);
+      resolve(result);
+    });
+  });
+}
+
+module.exports = { connectToNest, parseAddress, testNest };

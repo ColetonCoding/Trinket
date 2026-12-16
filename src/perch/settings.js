@@ -9,6 +9,9 @@ function showParts() {
   $('passwordPart').hidden = m === 'solo';
   $('keyPart').hidden = m === 'perch';
   $('stash').hidden = m === 'perch';
+  $('testPart').hidden = m !== 'perch';
+  $('testResult').textContent = '';
+  $('backupPart').hidden = m === 'perch' || !current || current.mode === 'perch';
   $('passwordHint').textContent = m === 'nest'
     ? 'Make one up. Everyone who connects must type the same password.'
     : 'The password chosen on the nest computer.';
@@ -20,7 +23,9 @@ function showParts() {
     const line = document.createElement('div');
     line.append('On the other computers, choose "His nest is on another computer" and enter this address: ');
     const b = document.createElement('b');
-    b.textContent = current.addresses.join('  or  ') || '(this computer is not on a network)';
+    // 100.64 to 100.127 is the range Tailscale hands out: the address for friends elsewhere.
+    const tailscale = (a) => { const p = a.split('.').map(Number); return p[0] === 100 && p[1] >= 64 && p[1] <= 127; };
+    b.textContent = current.addresses.map((a) => (tailscale(a) ? `${a} (Tailscale, for friends outside your home)` : a)).join('  or  ') || '(this computer is not on a network)';
     line.append(b);
     share.append(line);
     const note = document.createElement('div');
@@ -42,6 +47,16 @@ async function load() {
   $('nestAddress').value = current.nestAddress;
   $('ignore').value = current.ignore;
   $('autoStart').checked = current.autoStart;
+  const select = $('backups');
+  select.textContent = '';
+  for (const day of current.backups) {
+    const option = document.createElement('option');
+    option.value = day;
+    option.textContent = new Date(`${day}T12:00:00`).toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    select.append(option);
+  }
+  select.hidden = $('restore').hidden = !current.backups.length;
+  $('noBackups').hidden = !!current.backups.length;
   $('apiKey').placeholder = current.hasKey ? 'A key is saved. Type a new one to replace it.' : 'sk-ant-...';
   showParts();
 }
@@ -79,6 +94,47 @@ $('save').addEventListener('click', async () => {
   }
   status.textContent = m !== 'perch' && !result.hasKey ? 'Saved, but he still needs a key.' : 'Saved.';
   load();
+});
+
+$('test').addEventListener('click', async () => {
+  const out = $('testResult');
+  out.className = '';
+  out.textContent = 'Trying...';
+  const result = await window.settings.test({ address: $('nestAddress').value, password: $('flockPassword').value });
+  const words = {
+    ok: 'Connected. The address and password are right.',
+    denied: 'Found the nest, but the flock password is wrong.',
+    locked: 'Found the nest, but there were too many wrong passwords. Wait 10 minutes.',
+    old: 'Something answered, but not a current Trinket. Update Trinket on the nest computer.',
+    unreachable: 'Cannot reach that address. Is the nest computer on, and is the address right?',
+    unset: 'Enter the nest address first.',
+  };
+  out.className = result === 'ok' ? '' : 'warn';
+  out.textContent = words[result] || words.unreachable;
+});
+
+// Putting a copy back takes two presses, because it replaces what he knows now.
+let restoreSure = false;
+const restoreReset = () => {
+  restoreSure = false;
+  $('restore').className = 'plain small';
+  $('restore').textContent = 'Put this copy back';
+  $('restoreNo').hidden = true;
+};
+$('restoreNo').addEventListener('click', restoreReset);
+$('backups').addEventListener('change', restoreReset);
+$('restore').addEventListener('click', async () => {
+  if (!restoreSure) {
+    restoreSure = true;
+    $('restore').className = 'small sure';
+    $('restore').textContent = 'Yes, replace what he knows now';
+    $('restoreNo').hidden = false;
+    return;
+  }
+  $('restore').disabled = true;
+  const done = await window.settings.restore($('backups').value);
+  $('status').className = done ? '' : 'warn';
+  $('status').textContent = done ? 'Put back. Trinket is restarting...' : 'That copy could not be put back.';
 });
 
 $('stash').addEventListener('click', () => window.settings.openStash());
