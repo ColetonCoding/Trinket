@@ -37,11 +37,38 @@ while ($true) {
 }
 `;
 
-// onFocus({ exe, title, desc }) is called whenever the focused window changes.
-function watchFocus({ dir, onFocus, onError }) {
+// Reports where the Windows taskbar is, whenever it moves. With "automatically hide the
+// taskbar" switched on it slides off the bottom of the screen and back; this is how he
+// knows to go down and up with it. It runs separately from the focus watcher so that a
+// problem in one never stops the other.
+const TASKBAR_SCRIPT = String.raw`
+$ErrorActionPreference = 'SilentlyContinue'
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class TrinketTaskbar {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+}
+"@
+$last = ''
+while ($true) {
+  $h = [TrinketTaskbar]::FindWindow('Shell_TrayWnd', $null)
+  $r = New-Object TrinketTaskbar+RECT
+  if ($h -ne [IntPtr]::Zero -and [TrinketTaskbar]::GetWindowRect($h, [ref]$r)) {
+    $line = '{"left":' + $r.Left + ',"top":' + $r.Top + ',"right":' + $r.Right + ',"bottom":' + $r.Bottom + '}'
+    if ($line -ne $last) { $last = $line; [Console]::Out.WriteLine($line) }
+  }
+  Start-Sleep -Milliseconds 80
+}
+`;
+
+// Runs a PowerShell script that prints one JSON object per line, restarting it if it stops.
+function runScript({ dir, name, script, onLine, onError }) {
   if (process.platform !== 'win32') return { stop() {} };
-  const file = path.join(dir, 'focus.ps1');
-  fs.writeFileSync(file, '﻿' + SCRIPT);
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, '﻿' + script);
   let child = null;
   let stopped = false;
 
@@ -60,7 +87,7 @@ function watchFocus({ dir, onFocus, onError }) {
         buffer = buffer.slice(nl + 1);
         if (!line) continue;
         try {
-          onFocus(JSON.parse(line));
+          onLine(JSON.parse(line));
         } catch {
           /* a half line; the next one will be whole */
         }
@@ -81,4 +108,14 @@ function watchFocus({ dir, onFocus, onError }) {
   };
 }
 
-module.exports = { watchFocus };
+// onFocus({ exe, title, desc }) is called whenever the focused window changes.
+function watchFocus({ dir, onFocus, onError }) {
+  return runScript({ dir, name: 'focus.ps1', script: SCRIPT, onLine: onFocus, onError });
+}
+
+// onMove({ left, top, right, bottom }) is called whenever the taskbar moves.
+function watchTaskbar({ dir, onMove, onError }) {
+  return runScript({ dir, name: 'taskbar.ps1', script: TASKBAR_SCRIPT, onLine: onMove, onError });
+}
+
+module.exports = { watchFocus, watchTaskbar, SCRIPT, TASKBAR_SCRIPT };

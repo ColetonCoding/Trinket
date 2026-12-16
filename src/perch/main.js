@@ -16,7 +16,7 @@ const { Nest } = require('../nest/nest');
 const { serveNest, DEFAULT_PORT } = require('../nest/server');
 const { connectToNest, testNest } = require('./remote');
 const { backupIfDue, listBackups, restoreBackup } = require('../nest/backup');
-const { watchFocus } = require('./focus');
+const { watchFocus, watchTaskbar } = require('./focus');
 
 const FAKE = process.env.TRINKET_FAKE === '1'; // development only: no Claude, pretend focus changes
 const WIDTH = 400;
@@ -27,6 +27,8 @@ let settingsWindow = null;
 let knowledgeWindow = null;
 let tray = null;
 let watcher = null;
+let taskbarWatcher = null;
+let taskbar = null; // { left, top, right, bottom }: where the Windows taskbar is right now
 let brain = null; // only in solo and nest mode
 let nest = null;
 let server = null;
@@ -114,19 +116,41 @@ function send(event) {
 
 // Where he was last put down; otherwise the bottom-right corner of the main screen,
 // standing on top of the taskbar.
+// The y of the "floor" he stands on, on this display: the top of the taskbar. Windows only
+// tells apps about a taskbar that is always shown; one set to hide itself slides up over
+// the bottom of the screen, so its own position is checked as well and he rides up and
+// down with it. (That position is only known for the main display.)
+function floorOf(display) {
+  const area = display.workArea;
+  let floor = area.y + area.height;
+  const b = display.bounds;
+  if (taskbar && display.id === screen.getPrimaryDisplay().id) {
+    const alongBottom = taskbar.right - taskbar.left > (taskbar.bottom - taskbar.top) * 2 && taskbar.top > b.y + b.height / 2;
+    // Never trust it further than a very tall taskbar's worth.
+    if (alongBottom) floor = Math.min(floor, Math.max(taskbar.top, b.y + b.height - 240));
+  }
+  return floor;
+}
+
+const NEAR_FLOOR = 90; // put down this close to the bottom, he counts as standing on the floor
+
 function homeBounds() {
   let flip = false;
   let x;
   let y;
-  const onScreen = spot && screen.getAllDisplays().some((d) => {
+  const display = spot && screen.getAllDisplays().find((d) => {
     const a = d.workArea;
     return spot.x >= a.x - 1 && spot.y >= a.y - 1 && spot.x + WIDTH <= a.x + a.width + 1 && spot.y + HEIGHT <= a.y + a.height + 1;
   });
-  if (onScreen) ({ x, y, flip } = spot);
-  else {
-    const area = screen.getPrimaryDisplay().workArea;
-    x = area.x + area.width - WIDTH - 8;
-    y = area.y + area.height - HEIGHT;
+  if (display) {
+    ({ x, y, flip } = spot);
+    const floor = floorOf(display) - HEIGHT;
+    const onFloor = y >= display.workArea.y + display.workArea.height - HEIGHT - NEAR_FLOOR;
+    y = onFloor ? floor : Math.min(y, floor); // on the floor he follows it; perched higher he only makes way
+  } else {
+    const primary = screen.getPrimaryDisplay();
+    x = primary.workArea.x + primary.workArea.width - WIDTH - 8;
+    y = floorOf(primary) - HEIGHT;
   }
   return { x, y, flip: !!flip };
 }
@@ -153,8 +177,10 @@ const EDGE = CROW_FLIPPED_X; // how close his middle may come to either edge
 function planWalk() {
   if (!overlay || overlay.isDestroyed() || carrying || flight || walk) return null;
   const home = homeBounds();
-  const area = screen.getDisplayMatching({ x: home.x, y: home.y, width: WIDTH, height: HEIGHT }).workArea;
-  const floor = area.y + area.height - HEIGHT;
+  const display = screen.getDisplayMatching({ x: home.x, y: home.y, width: WIDTH, height: HEIGHT });
+  const area = display.workArea;
+  const floorNow = () => floorOf(display) - HEIGHT;
+  const floor = floorNow();
   if (Math.abs(home.y - floor) > 2) return null;
   const min = area.x + EDGE;
   const max = area.x + area.width - EDGE;
@@ -166,7 +192,7 @@ function planWalk() {
     to = Math.round(Math.max(min, Math.min(max, from + step)));
   }
   if (Math.abs(to - from) < 150) return null;
-  walk = { area, from, to, crow: from, y: floor, flip: fits(to, home.flip, area), ms: (Math.abs(to - from) / WALK_SPEED) * 1000, timer: null, done: null };
+  walk = { area, floorNow, from, to, crow: from, y: floor, flip: fits(to, home.flip, area), ms: (Math.abs(to - from) / WALK_SPEED) * 1000, timer: null, done: null };
   return { right: to > from, turn: walk.flip !== home.flip, flip: walk.flip };
 }
 
@@ -195,6 +221,7 @@ function goWalk() {
     w.timer = setInterval(() => {
       const t = Math.min(1, (Date.now() - start) / w.ms);
       w.crow = Math.round(w.from + (w.to - w.from) * t);
+      w.y = w.floorNow(); // the taskbar may slide up or down under him as he goes
       if (!overlay.isDestroyed()) overlay.setBounds({ x: w.crow - crowOffset(w.flip), y: w.y, width: WIDTH, height: HEIGHT });
       if (t >= 1) stopWalk();
     }, 16);
@@ -299,11 +326,12 @@ function carry(on) {
   carrying = null;
   // Put him down where the pointer is, shifting just enough to keep his bubble on screen.
   const p = screen.getCursorScreenPoint();
-  const area = screen.getDisplayNearestPoint(p).workArea;
+  const display = screen.getDisplayNearestPoint(p);
+  const area = display.workArea;
   const flip = p.x - CROW_X < area.x; // too close to the left edge: he turns around
   let x = p.x - (flip ? CROW_FLIPPED_X : CROW_X);
   x = Math.max(area.x, Math.min(area.x + area.width - WIDTH, x));
-  const y = Math.max(area.y, Math.min(area.y + area.height - HEIGHT, p.y - HEIGHT + FEET));
+  const y = Math.max(area.y, Math.min(floorOf(display) - HEIGHT, p.y - HEIGHT + FEET));
   spot = { x, y, flip };
   const config = loadConfig();
   config.spot = spot;
@@ -586,6 +614,22 @@ function start() {
   const report = (focus) => {
     if (!ignore.has(String(focus.exe || '').toLowerCase())) link.focus(focus);
   };
+  // He rides up and down with a taskbar that hides itself.
+  const taskbarMoved = (rect) => {
+    if (![rect.left, rect.top, rect.right, rect.bottom].every(Number.isFinite)) return;
+    taskbar = rect;
+    place();
+  };
+  taskbarWatcher = watchTaskbar({ dir: app.getPath('userData'), onMove: taskbarMoved, onError: (e) => console.error('taskbar watcher:', e.message) });
+  if (FAKE && process.env.TRINKET_FAKE_TASKBAR) {
+    // Development only: a pretend self-hiding taskbar that slides up and down every few seconds.
+    const b = screen.getPrimaryDisplay().bounds;
+    let up = false;
+    setInterval(() => {
+      up = !up;
+      taskbarMoved({ left: b.x, right: b.x + b.width, top: b.y + b.height - (up ? 48 : 2), bottom: b.y + b.height + (up ? 0 : 46) });
+    }, Number(process.env.TRINKET_FAKE_TASKBAR) || 3000);
+  }
   watcher = watchFocus({ dir: app.getPath('userData'), onFocus: report, onError: (e) => console.error('focus watcher:', e.message) });
   // Let the nest know when someone is actually at this computer.
   setInterval(() => {
@@ -619,6 +663,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => {}); // he lives in the tray; closing Settings must not quit him
   app.on('before-quit', () => {
     if (watcher) watcher.stop();
+    if (taskbarWatcher) taskbarWatcher.stop();
     if (link) link.leave();
     if (nest) nest.stop();
     if (server) server.close();
