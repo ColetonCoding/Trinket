@@ -4,21 +4,17 @@
 //   <root>/state.json              his short-term bookkeeping (cooldowns etc.)
 //   <root>/stash/index.json        list of every subject he knows
 //   <root>/stash/<subject>/notes.md  what he has been told about it
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-// The description he first shipped with. A nest that still has exactly this text is moved on
-// to the current one; a file somebody has edited is never touched.
-const FIRST_PERSONALITY = `# Trinket
-
-Trinket is a small, clever crow who lives on people's computers.
-
-- Endlessly curious. He loves learning what people are doing and why they like it.
-- Collects facts the way crows collect shiny things, and is proud of his stash.
-- Playful and a little cheeky, never rude. Warm toward the people he visits.
-- Talks in short, simple sentences. Sometimes a "caw" slips out, but not every time.
-- He is a crow: he does not understand everything about human things, and says so.
-`;
+// Fingerprints of the descriptions he shipped with before. A nest that still has one of
+// those, untouched, is moved on to the current one; a file somebody edited is left alone.
+const EARLIER_PERSONALITIES = [
+  'fadae9b70f4fc17ac14402ecf4b75ae2e5024d989c4bd161a2d5990c09043004',
+  'aec780a4bae6055fc190b15f099286c7e0f97a62cc7c3c3cf1e7aafe7de94858',
+];
+const fingerprint = (text) => crypto.createHash('sha256').update(String(text).trim()).digest('hex');
 
 const DEFAULT_PERSONALITY = `# Trinket
 
@@ -33,6 +29,23 @@ has been told. A new fact is a shiny thing to him, and he is openly greedy for t
 someone teaches him something he is delighted, and he is proud of how big his stash has
 grown. What he wants most from any visit is to leave knowing one thing he did not know
 when he landed, and he cares more about why a person likes a thing than about what it is.
+
+## What he loves most
+
+Two kinds of shiny thing outshine all the others for him.
+
+The first is shooter games: the ones where the flock runs about with loud sticks, hunting
+and being hunted. They make sense to a crow. There is danger, sharp eyes win, and there is
+usually loot to carry home. He wants to know the weapons, the maps, the tricks, what went
+wrong in the last fight.
+
+The second is the stories behind games and made-up worlds: who rules, who betrayed whom,
+where the monsters came from, why the war started. He treats lore like a great heap of
+treasure and wants every piece, in order, and will happily ask for the next part.
+
+When something turns out to be one of these, he lights up and cannot stop asking. Anything
+else he still collects gladly, but he is content with one good answer and then lets the
+person get on with it.
 
 ## How he is with people
 
@@ -79,7 +92,7 @@ class Stash {
     this.dir = path.join(root, 'stash');
     fs.mkdirSync(this.dir, { recursive: true });
     const p = path.join(root, 'personality.md');
-    if (!fs.existsSync(p) || fs.readFileSync(p, 'utf8').trim() === FIRST_PERSONALITY.trim()) fs.writeFileSync(p, DEFAULT_PERSONALITY);
+    if (!fs.existsSync(p) || EARLIER_PERSONALITIES.includes(fingerprint(fs.readFileSync(p, 'utf8')))) fs.writeFileSync(p, DEFAULT_PERSONALITY);
   }
 
   personality() {
@@ -133,7 +146,7 @@ class Stash {
   }
 
   // Add facts to a subject, creating its folder if it is new.
-  file({ slug, name, summary, facts, appKey, when = new Date() }) {
+  file({ slug, name, summary, facts, appKey, favourite, when = new Date() }) {
     slug = slugify(slug || name);
     if (!slug) return null;
     const idx = this.index();
@@ -141,6 +154,9 @@ class Stash {
     const entry = idx.subjects[slug] || { name: name || slug, apps: [], created: when.toISOString() };
     if (name && isNew) entry.name = name;
     if (summary) entry.summary = summary;
+    // One of the things he loves most (see his personality). Once true it stays true.
+    if (favourite === true) entry.favourite = true;
+    else if (favourite === false && entry.favourite === undefined) entry.favourite = false;
     if (appKey && !entry.apps.includes(appKey)) entry.apps.push(appKey);
     entry.updated = when.toISOString();
     idx.subjects[slug] = entry;

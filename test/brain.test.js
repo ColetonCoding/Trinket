@@ -156,3 +156,56 @@ test('his character: an untouched old description is replaced, an edited one is 
   fs.writeFileSync(path.join(root, 'personality.md'), 'Trinket is a pirate crow.');
   assert.equal(new Stash(root).personality(), 'Trinket is a pirate crow.');
 });
+
+// A crow who would ask a question in every single reply, if allowed.
+function nosy(extra = {}) {
+  const t = setup(extra);
+  t.llm.say = async (req) => { t.calls.say.push(req); return 'Shiny! What else does it do?'; };
+  return t;
+}
+const sheets = { exe: 'excel', title: 'Budget', desc: '' };
+
+test('something ordinary gets one question, then none for ten minutes even when answered', async () => {
+  const t = nosy();
+  t.llm.file = async () => ({ subjects: [{ slug: 'excel', name: 'Excel', summary: 'A grid for sums.', facts: ['Sam says it is for the household budget.'], is_the_focused_program: true, is_a_favourite_interest: false }] });
+  t.brain.focusChanged(sheets);
+  await until(() => t.events.some((e) => e[0] === 'speak'));
+  assert.match(t.events.at(-1)[1].text, /\?/); // his one question
+  await t.brain.userSaid('It is for the budget');
+  assert.match(t.calls.say[1].system, /If it is anything else, or it is not clear yet, this reply must not contain a question/);
+  t.brain.dismiss();
+  await t.brain.filing;
+  assert.equal(t.stash.findByApp('excel').favourite, false);
+
+  // Five minutes later he is spoken to about it again: no questions left, and none get through.
+  t.tick(5 * 60 * 1000);
+  t.brain.poke();
+  await t.brain.userSaid('I added a new sheet');
+  assert.match(t.calls.say.at(-1).system, /already asked his one question/);
+  assert.equal(t.events.at(-1)[1].text, 'Shiny!');
+
+  // Ten minutes after his question, he may ask one again.
+  t.tick(6 * 60 * 1000);
+  await t.brain.userSaid('and a chart');
+  assert.match(t.calls.say.at(-1).system, /may ask one question in this reply/);
+  assert.match(t.events.at(-1)[1].text, /\?/);
+});
+
+test('a favourite thing keeps him asking', async () => {
+  const t = nosy();
+  t.llm.file = async () => ({ subjects: [{ slug: 'tarkov', name: 'Escape from Tarkov', summary: 'A shooter.', facts: ['Sam says it is a shooter.'], is_the_focused_program: true, is_a_favourite_interest: true }] });
+  t.brain.focusChanged(tarkov);
+  await until(() => t.events.some((e) => e[0] === 'speak'));
+  await t.brain.userSaid('It is a shooter where you escape with loot');
+  t.brain.dismiss();
+  await t.brain.filing;
+  assert.equal(t.stash.findByApp('escapefromtarkov').favourite, true);
+
+  t.tick(60 * 1000);
+  t.brain.poke();
+  await t.brain.userSaid('I found a rare rifle');
+  assert.match(t.calls.say.at(-1).system, /he is hooked/);
+  assert.match(t.events.at(-1)[1].text, /\?/);
+  await t.brain.userSaid('It is called the Mosin');
+  assert.match(t.events.at(-1)[1].text, /\?/);
+});

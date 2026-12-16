@@ -17,13 +17,14 @@ const FILING_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['slug', 'name', 'summary', 'facts', 'is_the_focused_program'],
+        required: ['slug', 'name', 'summary', 'facts', 'is_the_focused_program', 'is_a_favourite_interest'],
         properties: {
           slug: { type: 'string' },
           name: { type: 'string' },
           summary: { type: 'string' },
           facts: { type: 'array', items: { type: 'string' } },
           is_the_focused_program: { type: 'boolean' },
+          is_a_favourite_interest: { type: 'boolean' },
         },
       },
     },
