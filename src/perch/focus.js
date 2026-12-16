@@ -1,9 +1,15 @@
-// Watches which program is in focus on Windows and reports changes.
-// It only reads the program's name and its window title, nothing on screen.
+// Watches the Windows desktop for the two things Trinket needs to know: which program is
+// in focus (only its name and window title, never what is on screen), and where the
+// taskbar is.
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
+// One small PowerShell helper does two jobs and prints a line of JSON whenever something
+// changes:
+//   { exe, title, desc }            the program in focus (checked every two seconds)
+//   { left, top, right, bottom }    where the taskbar is (checked many times a second, on
+//                                   its own thread, so he can ride a self-hiding taskbar)
 const SCRIPT = String.raw`
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -11,12 +17,45 @@ Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 public class TrinketFocus {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 }
+public class TrinketTaskbar {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  public static void Start() {
+    Thread t = new Thread(Watch);
+    t.IsBackground = true;
+    t.Start();
+  }
+  static void Watch() {
+    IntPtr h = IntPtr.Zero;
+    string last = "";
+    while (true) {
+      try {
+        RECT r;
+        if (h == IntPtr.Zero) h = FindWindow("Shell_TrayWnd", null);
+        if (h != IntPtr.Zero && GetWindowRect(h, out r)) {
+          string line = "{\"left\":" + r.Left + ",\"top\":" + r.Top + ",\"right\":" + r.Right + ",\"bottom\":" + r.Bottom + "}";
+          if (line != last) { last = line; Console.Out.WriteLine(line); Console.Out.Flush(); }
+        } else {
+          h = IntPtr.Zero; // the taskbar was restarted: look for it again
+          Thread.Sleep(500);
+        }
+        Thread.Sleep(8);
+      } catch (Exception) {
+        // Never let a hiccup here stop the helper: the focus watching matters more.
+        Thread.Sleep(2000);
+      }
+    }
+  }
+}
 "@
+[TrinketTaskbar]::Start()
 $last = ''
 while ($true) {
   $h = [TrinketFocus]::GetForegroundWindow()
@@ -35,43 +74,6 @@ while ($true) {
   if ($line -ne $last) { $last = $line; [Console]::Out.WriteLine($line) }
   Start-Sleep -Milliseconds 2000
 }
-`;
-
-// Reports where the Windows taskbar is, whenever it moves. With "automatically hide the
-// taskbar" switched on it slides off the bottom of the screen and back; this is how he
-// knows to go down and up with it. It runs separately from the focus watcher so that a
-// problem in one never stops the other.
-const TASKBAR_SCRIPT = String.raw`
-$ErrorActionPreference = 'SilentlyContinue'
-Add-Type @"
-using System;
-using System.Runtime.InteropServices;
-using System.Threading;
-public class TrinketTaskbar {
-  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
-  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-  // Looks many times a second, so he can keep up with the taskbar as it slides. The loop is
-  // here, in compiled code, because the same loop written in PowerShell is too slow for that.
-  public static void Watch() {
-    IntPtr h = IntPtr.Zero;
-    string last = "";
-    while (true) {
-      RECT r;
-      if (h == IntPtr.Zero) h = FindWindow("Shell_TrayWnd", null);
-      if (h != IntPtr.Zero && GetWindowRect(h, out r)) {
-        string line = "{\"left\":" + r.Left + ",\"top\":" + r.Top + ",\"right\":" + r.Right + ",\"bottom\":" + r.Bottom + "}";
-        if (line != last) { last = line; Console.Out.WriteLine(line); Console.Out.Flush(); }
-      } else {
-        h = IntPtr.Zero; // the taskbar was restarted: look for it again
-        Thread.Sleep(500);
-      }
-      Thread.Sleep(8);
-    }
-  }
-}
-"@
-[TrinketTaskbar]::Watch()
 `;
 
 // Runs a PowerShell script that prints one JSON object per line, restarting it if it stops.
@@ -118,14 +120,19 @@ function runScript({ dir, name, script, onLine, onError }) {
   };
 }
 
-// onFocus({ exe, title, desc }) is called whenever the focused window changes.
-function watchFocus({ dir, onFocus, onError }) {
-  return runScript({ dir, name: 'focus.ps1', script: SCRIPT, onLine: onFocus, onError });
+// onFocus({ exe, title, desc }) is called whenever the focused window changes, and
+// onTaskbar({ left, top, right, bottom }) whenever the taskbar moves.
+function watchDesktop({ dir, onFocus, onTaskbar, onError }) {
+  try {
+    fs.rmSync(path.join(dir, 'taskbar.ps1'), { force: true }); // left by an earlier version
+  } catch {
+    /* not there */
+  }
+  const onLine = (m) => {
+    if (typeof m.top === 'number') onTaskbar(m);
+    else if (typeof m.exe === 'string') onFocus(m);
+  };
+  return runScript({ dir, name: 'focus.ps1', script: SCRIPT, onLine, onError });
 }
 
-// onMove({ left, top, right, bottom }) is called whenever the taskbar moves.
-function watchTaskbar({ dir, onMove, onError }) {
-  return runScript({ dir, name: 'taskbar.ps1', script: TASKBAR_SCRIPT, onLine: onMove, onError });
-}
-
-module.exports = { watchFocus, watchTaskbar, SCRIPT, TASKBAR_SCRIPT };
+module.exports = { watchDesktop, SCRIPT };

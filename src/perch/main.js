@@ -11,12 +11,11 @@ const path = require('path');
 const os = require('os');
 const { Stash } = require('../brain/stash');
 const { Brain } = require('../brain/brain');
-const { createLlm } = require('../brain/llm');
 const { Nest } = require('../nest/nest');
 const { serveNest, DEFAULT_PORT } = require('../nest/server');
 const { connectToNest, testNest } = require('./remote');
 const { backupIfDue, listBackups, restoreBackup } = require('../nest/backup');
-const { watchFocus, watchTaskbar } = require('./focus');
+const { watchDesktop } = require('./focus');
 
 const FAKE = process.env.TRINKET_FAKE === '1'; // development only: no Claude, pretend focus changes
 const WIDTH = 400;
@@ -27,7 +26,6 @@ let settingsWindow = null;
 let knowledgeWindow = null;
 let tray = null;
 let watcher = null;
-let taskbarWatcher = null;
 let taskbar = null; // { left, top, right, bottom }: where the Windows taskbar is right now
 let brain = null; // only in solo and nest mode
 let nest = null;
@@ -97,7 +95,9 @@ function makeLlm(config) {
     };
   }
   const apiKey = unseal(config.apiKey);
-  return apiKey ? createLlm({ apiKey }) : null;
+  // Loaded only where he thinks (the nest), and only once there is a key: it is the
+  // heaviest thing in the app, and the other computers never need it.
+  return apiKey ? require('../brain/llm').createLlm({ apiKey }) : null;
 }
 
 function localAddresses() {
@@ -652,7 +652,7 @@ function start() {
     taskbar = rect;
     followFloor();
   };
-  taskbarWatcher = watchTaskbar({ dir: app.getPath('userData'), onMove: taskbarMoved, onError: (e) => console.error('taskbar watcher:', e.message) });
+
   if (FAKE && process.env.TRINKET_FAKE_TASKBAR) {
     // Development only: a pretend self-hiding taskbar that slides up and down every few seconds.
     // TRINKET_FAKE_TASKBAR_STEPS=1 reports the slide step by step instead of as one jump.
@@ -670,7 +670,7 @@ function start() {
       }, 16);
     }, Number(process.env.TRINKET_FAKE_TASKBAR) || 3000);
   }
-  watcher = watchFocus({ dir: app.getPath('userData'), onFocus: report, onError: (e) => console.error('focus watcher:', e.message) });
+  watcher = watchDesktop({ dir: app.getPath('userData'), onFocus: report, onTaskbar: taskbarMoved, onError: (e) => console.error('desktop watcher:', e.message) });
   // Let the nest know when someone is actually at this computer.
   setInterval(() => {
     if (powerMonitor.getSystemIdleTime() < 90) link.active();
@@ -699,11 +699,13 @@ if (!app.requestSingleInstanceLock()) {
     contents.setWindowOpenHandler(() => ({ action: 'deny' }));
     contents.session.setPermissionRequestHandler((_wc, _permission, allow) => allow(false));
   });
+  // He is a small picture and some text: drawing him needs no graphics card. Without this
+  // Chromium keeps a separate graphics process running that uses more memory than he does.
+  app.disableHardwareAcceleration();
   app.whenReady().then(start);
   app.on('window-all-closed', () => {}); // he lives in the tray; closing Settings must not quit him
   app.on('before-quit', () => {
     if (watcher) watcher.stop();
-    if (taskbarWatcher) taskbarWatcher.stop();
     if (link) link.leave();
     if (nest) nest.stop();
     if (server) server.close();
