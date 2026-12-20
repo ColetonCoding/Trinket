@@ -51,7 +51,10 @@ body.flip #chip { right: auto; left: 30px; }
 #bubble::after { content: ""; position: absolute; right: 94px; bottom: -11px; width: 18px; height: 18px; background: #fffdf8;
   border-right: 2px solid #23212e; border-bottom: 2px solid #23212e; transform: rotate(45deg); }
 #bubble[hidden], #chip[hidden] { display: none; }
-#text { padding-right: 18px; max-height: 190px; overflow-y: auto; overflow-wrap: anywhere; user-select: text; }
+/* What he says and the reply box share the bubble's height: as the reply box grows, his
+   words scroll in a shorter space, so the bubble never outgrows his window. */
+#speech { display: flex; flex-direction: column; max-height: 240px; }
+#text { flex: 0 1 auto; min-height: 0; padding-right: 18px; max-height: 190px; overflow-y: auto; overflow-wrap: anywhere; user-select: text; }
 #text.dots::after { content: "..."; display: inline-block; letter-spacing: 3px; animation: dots 1s steps(4) infinite; overflow: hidden; vertical-align: bottom; width: 0; }
 @keyframes dots { to { width: 1.6em } }
 @keyframes pop { from { transform: scale(.9) translateY(8px); opacity: 0 } }
@@ -60,7 +63,7 @@ body.flip #chip { right: auto; left: 30px; }
   color: #6d6878; font-size: 18px; line-height: 1; cursor: pointer; }
 #close:hover { background: #ece8df; color: #23212e; }
 
-#reply { display: flex; gap: 6px; margin-top: 10px; }
+#reply { display: flex; gap: 6px; margin-top: 10px; flex: 0 0 auto; align-items: flex-end; }
 #reply[hidden], #speech[hidden], #composer[hidden], #letterView[hidden] { display: none; }
 
 #composer label { font-weight: 600; margin-right: 6px; }
@@ -75,9 +78,10 @@ body.flip #chip { right: auto; left: 30px; }
 #letterHead img { width: 30px; height: auto; }
 #letterFrom { font-weight: 600; }
 #letterText { margin-top: 6px; max-height: 170px; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
-#input { flex: 1; min-width: 0; padding: 7px 10px; border: 1.5px solid #b9b5c4; border-radius: 9px; font: inherit; background: #fff; color: inherit; }
+#input { flex: 1; min-width: 0; padding: 7px 10px; border: 1.5px solid #b9b5c4; border-radius: 9px; font: inherit; background: #fff; color: inherit;
+  resize: none; box-sizing: border-box; height: 36px; max-height: 96px; overflow-y: hidden; line-height: 1.35; display: block; }
 #input:focus { outline: none; border-color: #4c4770; }
-#send { width: 36px; border: 0; border-radius: 9px; background: #23212e; color: #fff; font-size: 14px; cursor: pointer; }
+#send { width: 36px; height: 36px; flex: 0 0 auto; border: 0; border-radius: 9px; background: #23212e; color: #fff; font-size: 14px; cursor: pointer; }
 #send:disabled, #input:disabled { opacity: .5; cursor: default; }
 
 /* ---- "tucked away" note ---- */

@@ -57,7 +57,10 @@ clock and choose **Send a note with Trinket**.
 ## Using him
 
 - **He asks you.** Leave a program he has never seen in focus for about 15
-  seconds and he will ask about it. Type an answer in his bubble and press Enter.
+  seconds and he will ask about it. Type an answer in his bubble and press Enter
+  (Shift+Enter starts a new line; a message can be up to 2000 characters). His bubble
+  waits a minute and a half for an answer, and two and a half minutes between replies
+  once you are talking; typing keeps it open.
 - **You ask him.** Click him to start a conversation.
 - **Carry him.** Rest the mouse pointer on him for five seconds and he hops on.
   Move him anywhere and click to put him down; he stays there. To undo, right-click
@@ -127,6 +130,20 @@ person he just left is doing, and a question about something he was told about i
 does this for things he has been taught about, he passes on the subject's name and never a
 window title, and programs on someone's ignore list are never mentioned because he never
 hears of them. At most once every half hour.
+
+## Chat logs
+
+The nest computer writes a plain-text log of everything that happens with Trinket, one file
+a day, kept for 30 days: who he talked with and what was said (with his mood), notes and
+reminders he took, the stock lines he falls back on (marked as such), where he flew, when he
+was sent away, computers connecting and disconnecting, wrong passwords and problems
+reaching Claude. In Settings on the nest, press **Open his chat logs**. They live in
+`%APPDATA%\Trinket\nest\logs` and are not part of the daily memory copies.
+
+The other computers keep a small connection log of their own (connected, lost, refused,
+waking from sleep), also 30 days: **Open connection log** in their Settings.
+
+Neither log ever contains the Anthropic key or the flock password.
 
 ## What Trinket knows
 

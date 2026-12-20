@@ -37,7 +37,9 @@ function backupIfDue(nestDir, backupsDir, when = Date.now()) {
   const partial = path.join(backupsDir, `.partial-${day}`);
   fs.rmSync(partial, { recursive: true, force: true });
   fs.mkdirSync(backupsDir, { recursive: true });
-  fs.cpSync(nestDir, partial, { recursive: true });
+  // His chat logs are not part of his memory, and are not copied.
+  const logs = path.join(nestDir, 'logs');
+  fs.cpSync(nestDir, partial, { recursive: true, filter: (src) => path.resolve(src) !== path.resolve(logs) });
   fs.renameSync(partial, target);
   const days = listBackups(backupsDir);
   for (const old of days.slice(KEEP_DAYS)) fs.rmSync(path.join(backupsDir, old), { recursive: true, force: true });
@@ -50,6 +52,12 @@ function restoreBackup(nestDir, backupsDir, day, when = Date.now()) {
   const undo = path.join(backupsDir, `before-restore-${dayOf(when)}-${when}`);
   if (fs.existsSync(nestDir)) fs.renameSync(nestDir, undo);
   fs.cpSync(path.join(backupsDir, day), nestDir, { recursive: true });
+  // The chat logs stay as they were: putting back his memory does not rewrite what happened.
+  const logs = path.join(undo, 'logs');
+  if (fs.existsSync(logs)) {
+    fs.rmSync(path.join(nestDir, 'logs'), { recursive: true, force: true });
+    fs.renameSync(logs, path.join(nestDir, 'logs'));
+  }
   const undos = folders(backupsDir).filter((n) => n.startsWith('before-restore-')).reverse();
   for (const old of undos.slice(KEEP_UNDO)) fs.rmSync(path.join(backupsDir, old), { recursive: true, force: true });
   return true;

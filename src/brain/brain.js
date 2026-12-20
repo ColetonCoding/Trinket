@@ -7,6 +7,7 @@
 //   hide                put the bubble away
 //   stashed {names}     he just tucked notes away about these subjects
 //   ended               the conversation is over
+//   log {line, key}     a line for the chat log (key: rate-limit lines of this kind)
 //
 // There is one Trinket. The nest tells him whose computer he is on with arrive()
 // and leave(); he only notices and talks to the person he is with.
@@ -24,10 +25,10 @@ const DEFAULTS = {
   maxShinies: 60,
   reaskMs: 24 * 60 * MINUTE, // wait this long before asking about an ignored question again
   maxShrugs: 2, // unanswered questions about a program before he gives up on it
-  idleEndMs: 45 * 1000, // conversation ends after this much silence
+  idleEndMs: 150 * 1000, // conversation ends after this much silence
   questionGapMs: 10 * MINUTE, // outside his favourite things: one question, then none for this long
   favouriteRemarkCooldownMs: 30 * MINUTE, // he brings up his favourite things more often
-  askIdleMs: 30 * 1000, // ...or this much, when nobody has answered him at all
+  askIdleMs: 90 * 1000, // ...or this much, when nobody has answered him at all
 };
 
 // Windows plumbing he should never be curious about.
@@ -98,6 +99,11 @@ class Brain extends EventEmitter {
     if (dailyLimit !== undefined) this.o.dailyLimit = Math.max(0, Number(dailyLimit) || 0);
   }
 
+  // A line for the chat log. With a key, lines of that kind are rate-limited by the log.
+  _log(line, key) {
+    this.emit('log', key ? { line, key } : { line });
+  }
+
   // He lands on someone's computer.
   arrive({ name, focus }) {
     this.present = true;
@@ -109,6 +115,7 @@ class Brain extends EventEmitter {
   // He takes off: wrap up whatever he was doing there.
   leave() {
     clearTimeout(this._settle);
+    this._settle = null;
     this._end();
     this.held = null;
     this.present = false;
@@ -123,21 +130,38 @@ class Brain extends EventEmitter {
 
   focusChanged(focus) {
     const key = String(focus.exe || '').toLowerCase();
-    clearTimeout(this._settle);
     const boring = BORING.has(key);
     if (focus.full && !boring) {
       // Something is filling the whole screen (a game, a film). He keeps quiet and saves
       // his curiosity for when they come out of it.
+      clearTimeout(this._settle);
+      this._settle = null;
       this.current = { ...focus, key };
       this.held = this.current;
+      if (this.present) this._log(`quiet: ${focus.exe} fills the screen`, `full-${key}`);
       return;
     }
     const held = this.held;
     this.held = null;
     if (!boring) this.current = { ...focus, key }; // boring includes his own window: keep the last real program
     if (!this.present) return;
-    if (held) this._settle = setTimeout(() => this._consider(held), this.o.settleMs);
-    else if (!boring) this._settle = setTimeout(() => this._consider(this.current), this.o.settleMs);
+    if (held) return this._settleOn(held.key, () => this._consider(held));
+    // His own window, the taskbar or the desktop does not interrupt anything: if a program
+    // was settling in, it keeps settling.
+    if (boring) return;
+    // The same program with a new window title (a new browser tab, a Discord message, the
+    // next song) is not a new program: he keeps counting instead of starting again.
+    if (this._settle && this._settleKey === key) return;
+    this._settleOn(key, () => this._consider(this.current));
+  }
+
+  _settleOn(key, then) {
+    clearTimeout(this._settle);
+    this._settleKey = key;
+    this._settle = setTimeout(() => {
+      this._settle = null;
+      then();
+    }, this.o.settleMs);
   }
 
   // Is the person in the middle of something that fills their screen?
@@ -170,6 +194,7 @@ class Brain extends EventEmitter {
     if (!this.convo) this._begin('chat', this.current, null);
     const c = this.convo;
     c.userTurns += 1;
+    this._log(`${c.userName}: ${text}`);
     const last = c.messages[c.messages.length - 1];
     if (last && last.role === 'user') last.content += `\n\n${c.userName} says: ${text}`;
     else c.messages.push({ role: 'user', content: text });
@@ -182,6 +207,7 @@ class Brain extends EventEmitter {
     if (this.llm && this.tired()) return this._tooTired();
     this._begin('chat', this.current, null);
     const line = POKES[Math.floor(this.random() * POKES.length)];
+    this._log(`Trinket: ${line} [stock line: clicked on]`);
     this.convo.messages.push({ role: 'assistant', content: line });
     this.emit('speak', { text: line });
     this._armIdle();
@@ -193,6 +219,7 @@ class Brain extends EventEmitter {
 
   _tooTired() {
     const c = this.convo;
+    this._log(`daily limit reached (${this.o.dailyLimit} replies): he says he is too tired`, 'tired');
     this.convo = null;
     clearTimeout(this._idle);
     this.emit('speak', { text: 'I am all thought out for today. Caw. Talk to me tomorrow!', noReply: true });
@@ -202,21 +229,23 @@ class Brain extends EventEmitter {
   // ---- deciding whether to speak up -----------------------------------------------
 
   _consider(focus) {
-    if (!this.llm || !this.present || this.paused || this.convo || this.busy || !focus || this.held || this.tired()) return;
+    if (!this.llm || !this.present || this.paused || this.convo || this.busy || !focus || this.held) return;
+    const quiet = (why) => this._log(`quiet about ${focus.exe}: ${why}`, `quiet-${focus.key}-${why}`);
+    if (this.tired()) return quiet('all thought out for today');
     const state = this.stash.state();
     const now = this.now();
-    if (now - (state.lastSpokeAt || 0) < this.o.askCooldownMs) return;
+    if (now - (state.lastSpokeAt || 0) < this.o.askCooldownMs) return quiet('rested too little since he last spoke up');
 
     const subject = this.stash.findByApp(focus.key);
     if (!subject) {
       const app = (state.apps || {})[focus.key] || {};
-      if ((app.shrugs || 0) >= this.o.maxShrugs) return;
-      if (app.lastAskedAt && now - app.lastAskedAt < this.o.reaskMs) return;
+      if ((app.shrugs || 0) >= this.o.maxShrugs) return quiet('gave up asking, nobody answered');
+      if (app.lastAskedAt && now - app.lastAskedAt < this.o.reaskMs) return quiet('asked about it today already');
       this._open('ask', focus, null);
     } else {
       const last = (state.remarked || {})[subject.slug] || 0;
-      if (now - last < (subject.favourite ? this.o.favouriteRemarkCooldownMs : this.o.remarkCooldownMs)) return;
-      if (!subject.favourite && this.random() > this.o.remarkChance) return;
+      if (now - last < (subject.favourite ? this.o.favouriteRemarkCooldownMs : this.o.remarkCooldownMs)) return quiet('talked about it not long ago');
+      if (!subject.favourite && this.random() > this.o.remarkChance) return quiet('chose not to remark this time');
       this._open('remark', focus, subject);
     }
   }
@@ -236,6 +265,7 @@ class Brain extends EventEmitter {
       this.convo = null;
       return false;
     }
+    this._log(this._pendingOpening);
     const state = this.stash.state();
     state.lastSpokeAt = this.now();
     state.remarked = { ...(state.remarked || {}), [subject.slug]: this.now() };
@@ -246,6 +276,15 @@ class Brain extends EventEmitter {
 
   _begin(kind, focus, subject, about) {
     this.convo = { kind, focus, subject, messages: [], userTurns: 0, userName: this.userName };
+    const what = focus ? ` (in ${focus.exe})` : '';
+    const openings = {
+      ask: `asks about a program he has not seen before${what}`,
+      remark: `brings up "${subject && subject.name}"${what}`,
+      gossip: `brings news of ${about} and "${subject && subject.name}"`,
+      chat: `talks with them${what}`,
+    };
+    if (kind !== 'gossip') this._log(`-- with ${this.userName}: he ${openings[kind] || kind}`);
+    else this._pendingOpening = `-- with ${this.userName}: he ${openings.gossip}`;
     const seen = focus ? `The program in focus is "${focus.exe}"${focus.desc ? ` (${focus.desc})` : ''}, window title "${focus.title || ''}".` : 'No particular program is in focus.';
     let scene;
     if (kind === 'ask') scene = `[${this.userName} has a program open that Trinket has never seen before. ${seen} Trinket hops over and asks about it.]`;
@@ -333,33 +372,66 @@ class Brain extends EventEmitter {
       const answer = await this.llm.say({ system: this._system(noteTo), messages: fixOrder(c.messages), noteTo, remindFor, gifts: true });
       if (this.convo !== c) return; // dismissed while he was thinking
       const did = answer && typeof answer === 'object' ? answer : {};
-      const spoken = moodOf(typeof answer === 'string' ? answer : did.text);
+      const raw = typeof answer === 'string' ? answer : did.text;
+      const spoken = moodOf(raw);
+      const tag = /^\s*\[([a-z]+)\]/i.exec(String(raw || ''));
       let text = spoken.text;
       let mood = spoken.mood;
+      const marks = []; // for the chat log: what he did besides talk, and any stock lines
+      if (answer == null) marks.push('fallback: no answer (declined)');
+      const unquestion = (line) => {
+        const kept = withoutQuestions(line);
+        if (kept !== line) marks.push(kept === 'Huh. I did not know that.' ? 'fallback: question removed, nothing left' : 'question removed');
+        return kept;
+      };
+      const logLine = () => this._log(`Trinket${tag ? ` [${tag[1].toLowerCase()}]` : ''}: ${text}${marks.length ? ` [${marks.join('; ')}]` : ''}`);
       const note = this._note(did.note, noteTo);
       if (note) {
         // He takes the note and goes: one last line, and the chat is filed as usual.
-        if (note.refused) text = 'Hm. I only just carried something over. Maybe later.';
-        else this.emit('note', { to: note.to, text: note.text, asked: note.asked });
-        text = withoutQuestions(text || note.line);
+        if (note.refused) {
+          text = 'Hm. I only just carried something over. Maybe later.';
+          marks.push('fallback: own-idea note refused, he carried one recently');
+        } else {
+          this.emit('note', { to: note.to, text: note.text, asked: note.asked });
+          marks.push(`note to ${note.to}${note.asked ? '' : ' (his own idea)'}: ${note.text}`);
+          if (!text) marks.push('fallback: empty reply with note');
+        }
+        text = unquestion(text || note.line);
+        logLine();
         c.messages.push({ role: 'assistant', content: text });
         return this.sendOff(text, mood);
       }
       if (did.reminder) {
         const r = this._reminder(did.reminder, remindFor);
-        if (r) this.emit('reminder', r);
-        if (!r) text = 'Caw, when is that? Tell me the day and the time again.';
-        else if (!text) text = r.to === c.userName ? 'I will come and remind you!' : `I will remind ${r.to}!`;
+        if (r) {
+          this.emit('reminder', r);
+          marks.push(`reminder for ${r.to} at ${dayOf(new Date(r.at))} ${pad(new Date(r.at).getHours())}:${pad(new Date(r.at).getMinutes())}: ${r.text}`);
+        }
+        if (!r) {
+          text = 'Caw, when is that? Tell me the day and the time again.';
+          marks.push(`fallback: reminder time not usable (${String(did.reminder.at || '').slice(0, 40)})`);
+        } else if (!text) {
+          text = r.to === c.userName ? 'I will come and remind you!' : `I will remind ${r.to}!`;
+          marks.push('fallback: empty reply with reminder');
+        }
       }
       if (did.gift) {
         const thing = this._keepGift(did.gift, c.userName);
         if (thing) {
           mood = mood || 'delighted';
-          text = text || `For me? ${thing[0].toUpperCase()}${thing.slice(1)}! I will keep it safe.`;
+          marks.push(`gift kept: ${thing}`);
+          if (!text) {
+            text = `For me? ${thing[0].toUpperCase()}${thing.slice(1)}! I will keep it safe.`;
+            marks.push('fallback: empty reply with gift');
+          }
         }
       }
-      text = text || 'Caw... I lost my train of thought.';
-      if (!asking.allowed) text = withoutQuestions(text);
+      if (!text) {
+        text = 'Caw... I lost my train of thought.';
+        if (answer != null) marks.push('fallback: empty reply');
+      }
+      if (!asking.allowed) text = unquestion(text);
+      logLine();
       if (text.includes('?')) {
         const state = this.stash.state();
         state.lastQuestionAt = this.now();
@@ -377,6 +449,7 @@ class Brain extends EventEmitter {
         unknown: 'Caw. Something went wrong in my head.',
       };
       this.emit('problem', { why, error });
+      this._log(`API problem: ${why}${error && error.status ? ` (HTTP ${error.status})` : ''}${error && error.message ? `: ${String(error.message).slice(0, 200)}` : ''}`);
       if (this.convo === c) {
         this.convo = null;
         this.emit('speak', { text: lines[why] || lines.unknown, noReply: true });
@@ -428,6 +501,7 @@ class Brain extends EventEmitter {
     clearTimeout(this._idle);
     const c = this.convo;
     this._idle = setTimeout(() => this._end(), c && c.userTurns === 0 ? this.o.askIdleMs : this.o.idleEndMs);
+    if (this._idle.unref) this._idle.unref();
   }
 
   // Someone is writing to him: do not put the bubble away under their fingers.
@@ -440,10 +514,12 @@ class Brain extends EventEmitter {
     clearTimeout(this._idle);
     const c = this.convo;
     this.convo = null;
+    if (!c || c.messages[c.messages.length - 1].content !== line) this._log(`Trinket: ${line} [stock line: leaving]`);
+    if (c) this._log(`-- conversation with ${c.userName} ended (he left)`);
     this.emit('speak', mood ? { text: line, mood, noReply: true } : { text: line, noReply: true });
     if (!c) return;
     this.emit('ended', { kind: 'chat', answered: c.userTurns > 0 });
-    if (c.userTurns > 0) this.filing = this.filing.then(() => this._file(c)).catch((error) => this.emit('problem', { why: 'filing', error }));
+    if (c.userTurns > 0) this._fileLater(c);
   }
 
   _end() {
@@ -452,6 +528,7 @@ class Brain extends EventEmitter {
     this.convo = null;
     this.emit('hide');
     if (!c) return;
+    this._log(`-- conversation with ${c.userName} ended${c.userTurns ? '' : ' (no answer)'}`);
     this.emit('ended', { kind: c.kind, answered: c.userTurns > 0 });
     if (c.userTurns === 0) {
       if (c.kind === 'ask') {
@@ -464,10 +541,17 @@ class Brain extends EventEmitter {
       }
       return;
     }
-    this.filing = this.filing.then(() => this._file(c)).catch((error) => this.emit('problem', { why: 'filing', error }));
+    this._fileLater(c);
   }
 
   // ---- filing ---------------------------------------------------------------------
+
+  _fileLater(c) {
+    this.filing = this.filing.then(() => this._file(c)).catch((error) => {
+      this._log(`filing problem: ${error && error.status ? `HTTP ${error.status} ` : ''}${String((error && error.message) || error).slice(0, 200)}`);
+      this.emit('problem', { why: 'filing', error });
+    });
+  }
 
   async _file(c) {
     if (!this.llm) return;
@@ -498,7 +582,10 @@ class Brain extends EventEmitter {
       });
       if (filed) names.push(filed.name);
     }
-    if (names.length) this.emit('stashed', { names });
+    if (names.length) {
+      this._log(`filed what he learned under: ${names.join(', ')}`);
+      this.emit('stashed', { names });
+    }
   }
 }
 

@@ -257,6 +257,7 @@ function hideBubble() {
   showView('none');
   setPose('interested');
   input.value = '';
+  fitInput();
 }
 
 function showChip(words, ms) {
@@ -396,6 +397,7 @@ function show(event) {
     reply.hidden = !!event.noReply;
     input.disabled = send.disabled = false;
     showView('speech');
+    fitInput();
     hop();
     if (event.noReply) autoHide = setTimeout(hideBubble, 12000);
     else if (document.hasFocus()) input.focus();
@@ -492,16 +494,31 @@ reply.addEventListener('submit', (e) => {
   const value = input.value.trim();
   if (!value || input.disabled) return;
   input.value = '';
+  fitInput();
   window.trinket.say(value);
 });
 
+// The reply box grows with what is typed, up to about four lines, then scrolls.
+function fitInput() {
+  input.style.height = 'auto';
+  const full = input.scrollHeight + 3; // its border
+  input.style.height = `${Math.max(36, Math.min(96, full))}px`;
+  input.style.overflowY = full > 96 ? 'auto' : 'hidden';
+}
+
+// Enter sends; Shift+Enter starts a new line.
 input.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') $('close').click();
+  if (e.key === 'Escape') return $('close').click();
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    reply.requestSubmit();
+  }
 });
 
 // While someone is writing, he keeps waiting instead of putting the bubble away.
 let lastTyping = 0;
 input.addEventListener('input', () => {
+  fitInput();
   if (Date.now() - lastTyping < 3000) return;
   lastTyping = Date.now();
   window.trinket.typing();

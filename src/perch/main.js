@@ -12,7 +12,8 @@ const os = require('os');
 const { Stash } = require('../brain/stash');
 const { Brain } = require('../brain/brain');
 const { Nest } = require('../nest/nest');
-const { serveNest, DEFAULT_PORT } = require('../nest/server');
+const { serveNest, DEFAULT_PORT, MAX_SAY, MAX_NOTE } = require('../nest/server');
+const { createLog } = require('../nest/chatlog');
 const { connectToNest, testNest } = require('./remote');
 const { backupIfDue, listBackups, restoreBackup } = require('../nest/backup');
 const { watchDesktop } = require('./focus');
@@ -32,6 +33,7 @@ let nest = null;
 let server = null;
 let link = null; // how this computer talks to the nest, wherever it is
 let ignore = new Set();
+let log = null; // the chat log on the nest; a connection log on the other computers
 const status = { here: false, at: null, shooUntil: 0, people: [], link: 'connected', serverError: '' };
 
 // Where the crow stands inside his window. The window is bigger than he is, to leave
@@ -48,6 +50,8 @@ let walk = null; // a stroll along the bottom of the screen that is planned or u
 const configFile = () => path.join(app.getPath('userData'), 'config.json');
 const nestDir = () => path.join(app.getPath('userData'), 'nest');
 const backupsDir = () => path.join(app.getPath('userData'), 'backups');
+// The nest keeps his chat log next to his stash; the other computers a connection log.
+const logsDir = (mode) => (mode === 'perch' ? path.join(app.getPath('userData'), 'logs') : path.join(nestDir(), 'logs'));
 
 function loadConfig() {
   let c = {};
@@ -504,6 +508,8 @@ function onNestEvent(event) {
     refreshTray();
     send({ type: 'people' }); // the note button appears once there is someone to write to
   } else if (event.type === 'link') {
+    const words = { connected: 'connected to the nest', lost: 'cannot reach the nest', denied: 'the nest refused the flock password', locked: 'the nest has locked this computer out for a while (too many wrong passwords)', unset: 'no nest address set' };
+    if (log && event.state !== status.link) log.write(words[event.state] || event.state);
     status.link = event.state;
     refreshTray();
   } else {
@@ -520,29 +526,33 @@ function connect(config) {
     return;
   }
   const stash = new Stash(nestDir());
-  brain = new Brain({ stash, llm: makeLlm(config), options: { dailyLimit: limitOf(config), ...(FAKE ? { settleMs: 1500, askIdleMs: Number(process.env.TRINKET_FAKE_IDLE) || 30000 } : {}) } });
+  brain = new Brain({ stash, llm: makeLlm(config), options: { dailyLimit: limitOf(config), ...(FAKE ? { settleMs: 1500, askIdleMs: Number(process.env.TRINKET_FAKE_IDLE) || 90000 } : {}) } });
   brain.on('problem', (d) => console.error('Trinket problem:', d.why, d.error && d.error.message));
   nest = new Nest({ brain, stash });
+  nest.on('log', (entry) => log.write(entry.line, entry.key ? { key: entry.key } : undefined));
   if (config.mode === 'nest') {
     server = serveNest({
       nest,
       password: unseal(config.flockPassword),
       port: DEFAULT_PORT,
+      onLog: (line, key) => log.write(line, key ? { key } : undefined),
       onError: (e) => {
         status.serverError = e.code === 'EADDRINUSE' ? 'Another program is already using his network port.' : e.message;
         console.error('nest server:', e.message);
+        log.write(`the nest could not listen for other computers: ${status.serverError}`);
       },
     });
   }
   link = nest.join({ ...me, send: onNestEvent });
 
-  // A dated copy of his memory, once a day.
+  // A dated copy of his memory, once a day; chat logs older than 30 days go at the same time.
   const backup = () => {
     try {
       backupIfDue(nestDir(), backupsDir());
     } catch (e) {
       console.error('backup:', e.message);
     }
+    log.prune();
   };
   backup();
   setInterval(backup, 60 * 60 * 1000);
@@ -552,9 +562,23 @@ function start() {
   const config = loadConfig();
   ignore = new Set((config.ignore || []).map((s) => s.toLowerCase()));
   spot = config.spot && Number.isFinite(config.spot.x) && Number.isFinite(config.spot.y) ? config.spot : null;
-  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: config.autoStart !== false });
+  log = createLog(logsDir(config.mode));
+  log.write(`Trinket ${app.getVersion()} started (${config.mode === 'perch' ? 'his nest is on another computer' : config.mode === 'nest' ? 'this computer is his nest' : 'only this computer'})`);
+  if (config.mode === 'perch') {
+    log.prune();
+    setInterval(() => log.prune(), 60 * 60 * 1000);
+  }
+  // Applied on every start, not only when Settings is saved: an update or a reinstall then
+  // never leaves the choice undone.
+  if (app.isPackaged) {
+    try {
+      app.setLoginItemSettings({ openAtLogin: config.autoStart !== false });
+    } catch (e) {
+      console.error('start with Windows:', e.message);
+    }
+  }
 
-  ipcMain.on('say', (_e, text) => link.say(String(text).slice(0, 500)));
+  ipcMain.on('say', (_e, text) => link.say(String(text).slice(0, MAX_SAY)));
   ipcMain.on('typing', () => link.typing());
   ipcMain.on('dismiss', () => link.dismiss());
   ipcMain.on('poke', () => link.poke());
@@ -570,7 +594,7 @@ function start() {
   ipcMain.handle('walk:go', () => goWalk());
   ipcMain.on('walk:stop', stopWalk);
   ipcMain.on('compose', (_e, on) => link.compose(!!on));
-  ipcMain.on('note', (_e, note) => link.note({ to: String(note.to), text: String(note.text).slice(0, 500) }));
+  ipcMain.on('note', (_e, note) => link.note({ to: String(note.to), text: String(note.text).slice(0, MAX_NOTE) }));
   ipcMain.on('noteRead', (_e, id) => link.noteRead(String(id)));
   ipcMain.handle('people', () => status.people);
   ipcMain.handle('know:list', () => link.knowledge());
@@ -649,6 +673,10 @@ function start() {
   ipcMain.on('settings:open', (_e, what) => { if (Object.hasOwn(PAGES, what)) shell.openExternal(PAGES[what]); });
   ipcMain.on('settings:copy', (_e, address) => { if (localAddresses().includes(address)) clipboard.writeText(address); });
   ipcMain.on('settings:stash', () => shell.openPath(path.join(nestDir(), 'stash')));
+  ipcMain.on('settings:logs', () => {
+    fs.mkdirSync(log.dir, { recursive: true });
+    shell.openPath(log.dir);
+  });
 
   createOverlay();
   const icon = nativeImage.createFromPath(path.join(__dirname, '../../assets/icon.png')).resize({ width: 16, height: 16 });
@@ -686,7 +714,18 @@ function start() {
       }, 16);
     }, Number(process.env.TRINKET_FAKE_TASKBAR) || 3000);
   }
-  watcher = watchDesktop({ dir: app.getPath('userData'), onFocus: report, onTaskbar: taskbarMoved, onError: (e) => console.error('desktop watcher:', e.message) });
+  watcher = watchDesktop({
+    dir: app.getPath('userData'),
+    onFocus: report,
+    onTaskbar: taskbarMoved,
+    onError: (e) => console.error('desktop watcher:', e.message),
+    onRestart: (code) => log.write(`the helper that watches which program is in focus stopped (code ${code}); restarting it`, { key: 'helper-restart' }),
+  });
+  // Waking from sleep: the line to the nest may have died meanwhile. Check it now.
+  powerMonitor.on('resume', () => {
+    log.write('this computer woke from sleep');
+    if (link && link.reconnect) link.reconnect();
+  });
   // Let the nest know when someone is actually at this computer.
   setInterval(() => {
     if (powerMonitor.getSystemIdleTime() < 90) link.active();
@@ -721,6 +760,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(start);
   app.on('window-all-closed', () => {}); // he lives in the tray; closing Settings must not quit him
   app.on('before-quit', () => {
+    if (log) log.write('Trinket was closed');
     if (watcher) watcher.stop();
     if (link) link.leave();
     if (nest) nest.stop();

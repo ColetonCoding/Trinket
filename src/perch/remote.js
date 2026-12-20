@@ -15,7 +15,7 @@ function parseAddress(address) {
 // onEvent(event) receives everything the nest sends, plus
 //   { type: 'link', state: 'connected' | 'lost' | 'denied' | 'locked' | 'unset' }
 // Everything except the opening knock is encrypted with the flock password (see seal.js).
-function connectToNest({ address, password, id, name, onEvent }) {
+function connectToNest({ address, password, id, name, onEvent, heartbeatMs = 30 * 1000 }) {
   const url = parseAddress(address);
   let socket = null;
   let stopped = false;
@@ -51,14 +51,41 @@ function connectToNest({ address, password, id, name, onEvent }) {
     if (line && socket && socket.readyState === WebSocket.OPEN) socket.send(line.seal(message));
   };
 
+  // A line that died without closing (the nest computer went to sleep, Wi-Fi dropped, the
+  // laptop woke up somewhere else) would otherwise look connected forever. Ping the nest
+  // now and then, and start again if it has not answered since the last ping.
+  let alive = true;
+  let quick = false; // reconnect() asked for a new try straight away
+  const heartbeat = setInterval(() => {
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    if (!alive) return socket.terminate();
+    alive = false;
+    try {
+      socket.ping();
+    } catch {
+      /* closing anyway */
+    }
+  }, heartbeatMs);
+  if (heartbeat.unref) heartbeat.unref();
+
   const open = () => {
     if (stopped) return;
     if (!url) return setState('unset');
-    socket = new WebSocket(url, { handshakeTimeout: 8000 });
+    alive = true;
+    try {
+      socket = new WebSocket(url, { handshakeTimeout: 8000 });
+    } catch {
+      // A malformed address: try again later rather than stop for good.
+      setState('lost');
+      retry = setTimeout(open, 30000);
+      return;
+    }
     const mine = socket;
     line = null;
+    socket.on('pong', () => { if (socket === mine) alive = true; });
     socket.on('message', (raw, isBinary) => {
       if (socket !== mine) return;
+      alive = true;
       if (!isBinary) {
         // Only the opening knock and a refusal ever arrive unencrypted.
         let m = null;
@@ -93,7 +120,7 @@ function connectToNest({ address, password, id, name, onEvent }) {
     });
     socket.on('error', () => {});
     socket.on('close', () => {
-      if (stopped) return;
+      if (stopped || socket !== mine) return;
       if (state === 'connected') {
         // He cannot be here if we cannot reach him.
         onEvent({ type: 'hide' });
@@ -102,7 +129,8 @@ function connectToNest({ address, password, id, name, onEvent }) {
       }
       const refused = state === 'denied' || state === 'locked';
       if (!refused) setState('lost');
-      retry = setTimeout(open, state === 'locked' ? 120000 : refused ? 30000 : 5000);
+      retry = setTimeout(open, quick ? 300 : state === 'locked' ? 120000 : refused ? 30000 : 5000);
+      quick = false;
     });
   };
   open();
@@ -125,8 +153,33 @@ function connectToNest({ address, password, id, name, onEvent }) {
     knowledge: () => ask('knowledge', {}, []),
     notesOn: (slug) => ask('notes', { slug }, []),
     forget: ({ slug, day, fact }) => ask('forget', { slug, day, fact }, false),
+    // The computer woke up, or its network came back: check the line now instead of
+    // waiting for the next heartbeat, and if there is no line, try again straight away.
+    reconnect: () => {
+      if (stopped || !url) return;
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        const checking = socket;
+        alive = false;
+        try {
+          checking.ping();
+        } catch {
+          /* the heartbeat will see to it */
+        }
+        setTimeout(() => {
+          if (socket === checking && !alive && checking.readyState === WebSocket.OPEN) {
+            quick = true;
+            checking.terminate();
+          }
+        }, 5000);
+        return;
+      }
+      if (socket && socket.readyState === WebSocket.CONNECTING) return;
+      clearTimeout(retry);
+      open();
+    },
     leave: () => {
       stopped = true;
+      clearInterval(heartbeat);
       clearTimeout(retry);
       if (socket) socket.terminate();
     },

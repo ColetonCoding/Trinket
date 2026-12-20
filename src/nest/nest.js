@@ -12,6 +12,8 @@
 //   letter {on}                         he has a note in his beak
 //   note {id, from, fromId, text}       he is handing over a note; answer with noteRead(id)
 //
+// It emits 'log' {line, key} for the chat log, including the brain's own lines.
+//
 // He also carries notes between people, and he has favourites: he visits people who
 // answer him more often, and stays with them longer.
 const { EventEmitter } = require('events');
@@ -73,6 +75,7 @@ class Nest extends EventEmitter {
       brain.on(type, (data) => this._sendTo(this.location, { type, ...data }));
     }
     brain.flock = () => this._others(this.location).map((p) => p.name);
+    brain.on('log', (entry) => this.emit('log', entry));
     brain.on('note', (note) => this._noteFromChat(note));
     brain.on('reminder', (r) => this._reminderFromChat(r));
     brain.on('ended', (result) => {
@@ -81,6 +84,17 @@ class Nest extends EventEmitter {
     });
     this.timer = setInterval(() => this.tick(), this.o.tickMs);
     if (this.timer.unref) this.timer.unref();
+  }
+
+  _log(line, key) {
+    this.emit('log', key ? { line, key } : { line });
+  }
+
+  _nameOf(id) {
+    const d = id && this.devices.get(id);
+    if (d) return d.name;
+    const p = id && (this.stash.state().people || {})[id];
+    return p ? p.name : 'someone';
   }
 
   stop() {
@@ -130,7 +144,8 @@ class Nest extends EventEmitter {
 
   join({ id, name, send }) {
     const old = this.devices.get(id);
-    if (old) this._drop(old); // the same computer reconnecting
+    if (old) this._drop(old, true); // the same computer reconnecting
+    this._log(`${name || 'someone'}'s computer ${old ? 'reconnected (the old connection was still open)' : 'connected'}`);
     const device = { id, name: name || 'someone', send, focus: null, lastActive: this.now() };
     this.devices.set(id, device);
     this._remember(id, device.name);
@@ -150,6 +165,7 @@ class Nest extends EventEmitter {
       },
       rename: (newName) => {
         if (!mine() || !newName) return;
+        if (newName !== device.name) this._log(`${device.name} is now called ${newName}`);
         device.name = newName;
         this._remember(id, newName);
         this._tellEveryone();
@@ -182,7 +198,8 @@ class Nest extends EventEmitter {
     };
   }
 
-  _drop(device) {
+  _drop(device, replaced) {
+    if (!replaced) this._log(`${device.name}'s computer disconnected`);
     this.devices.delete(device.id);
     if (this.pendingCall === device.id) this.pendingCall = null;
     if (this.location === device.id) {
@@ -253,6 +270,7 @@ class Nest extends EventEmitter {
     }
     this._compose(sender.id, false);
     const note = this._keepNote({ fromId: sender.id, from: sender.name, to, text });
+    this._log(`${sender.name} gave him a written note for ${person.name}`);
     if (!this._deliverNext(sender.id, note)) {
       this._sendTo(sender.id, { type: 'notice', text: `${person.name} is not around right now. Trinket will bring your note when they are.` });
     }
@@ -321,12 +339,14 @@ class Nest extends EventEmitter {
   }
 
   _handOver(note) {
+    this._log(`holds out a ${note.reminder ? 'reminder' : 'note'} from ${note.from} to ${this._nameOf(note.to)}`);
     this.reading = note.id;
     this._syncPause();
     this._sendTo(note.to, { type: 'note', id: note.id, from: note.from, fromId: note.fromId, text: note.text, ...(note.reminder ? { reminder: true, own: note.fromId === note.to } : {}) });
     clearTimeout(this._readTimer);
     this._readTimer = setTimeout(() => {
       // Nobody took it. Keep the note and try again later.
+      this._log(`nobody took the ${note.reminder ? 'reminder' : 'note'}; he will try again later`);
       const state = this.stash.state();
       const kept = (state.notes || []).find((n) => n.id === note.id);
       if (kept) kept.retryAt = this.now() + this.o.retryMs;
@@ -348,6 +368,7 @@ class Nest extends EventEmitter {
     this.reading = null;
     this._syncPause();
     const reader = this.devices.get(readerId);
+    if (reader) this._log(`${reader.name} read the ${note && note.reminder ? 'reminder' : 'note'}`);
     if (note && reader && note.fromId !== readerId) this._sendTo(note.fromId, { type: 'notice', text: `${reader.name} read your ${note.reminder ? 'reminder' : 'note'}.` });
     this._deliverNext();
   }
@@ -371,6 +392,7 @@ class Nest extends EventEmitter {
 
   // Told to go away in words: he says goodbye, then leaves like a tray-menu shoo.
   _sendAway(id, minutes) {
+    this._log(`sent away in words by ${this._nameOf(id)} for ${minutes} minutes`);
     this.brain.sendOff(GOODBYES[Math.floor(this.random() * GOODBYES.length)]);
     setTimeout(() => {
       if (this.location !== id) return;
@@ -381,6 +403,8 @@ class Nest extends EventEmitter {
   }
 
   shoo(id, minutes) {
+    if (minutes > 0) this._log(`${this._nameOf(id)} keeps him away for ${minutes} minutes`);
+    else if (this.shooUntil(id)) this._log(`${this._nameOf(id)} lets him come back`);
     this._setShoo(id, minutes > 0 ? this.now() + minutes * MINUTE : 0);
     if (minutes > 0 && this.location === id) {
       if (this.pendingCall === id) this.pendingCall = null;
@@ -462,6 +486,7 @@ class Nest extends EventEmitter {
     this.location = null;
     const fromName = from && this.devices.get(from) ? this.devices.get(from).name : null;
     const toName = id && this.devices.get(id) ? this.devices.get(id).name : null;
+    this._log(toName ? `flies to ${toName}` : 'flies home to his nest');
     if (from) this._sendTo(from, { type: 'away', on: true, toward: toName });
     this._tellEveryone();
     this._flight = setTimeout(() => {

@@ -105,7 +105,7 @@ while ($true) {
 `;
 
 // Runs a PowerShell script that prints one JSON object per line, restarting it if it stops.
-function runScript({ dir, name, script, onLine, onError }) {
+function runScript({ dir, name, script, onLine, onError, onRestart }) {
   if (process.platform !== 'win32') return { stop() {} };
   const file = path.join(dir, name);
   fs.writeFileSync(file, '﻿' + script);
@@ -134,8 +134,10 @@ function runScript({ dir, name, script, onLine, onError }) {
       }
     });
     child.on('error', (e) => onError && onError(e));
-    child.on('exit', () => {
-      if (!stopped) setTimeout(start, 5000);
+    child.on('exit', (code) => {
+      if (stopped) return;
+      if (onRestart) onRestart(code);
+      setTimeout(start, 5000);
     });
   };
   start();
@@ -150,7 +152,7 @@ function runScript({ dir, name, script, onLine, onError }) {
 
 // onFocus({ exe, title, desc }) is called whenever the focused window changes, and
 // onTaskbar({ left, top, right, bottom }) whenever the taskbar moves.
-function watchDesktop({ dir, onFocus, onTaskbar, onError }) {
+function watchDesktop({ dir, onFocus, onTaskbar, onError, onRestart }) {
   try {
     fs.rmSync(path.join(dir, 'taskbar.ps1'), { force: true }); // left by an earlier version
   } catch {
@@ -160,7 +162,7 @@ function watchDesktop({ dir, onFocus, onTaskbar, onError }) {
     if (typeof m.top === 'number') onTaskbar(m);
     else if (typeof m.exe === 'string') onFocus(m);
   };
-  return runScript({ dir, name: 'focus.ps1', script: SCRIPT, onLine, onError });
+  return runScript({ dir, name: 'focus.ps1', script: SCRIPT, onLine, onError, onRestart });
 }
 
 module.exports = { watchDesktop, SCRIPT };

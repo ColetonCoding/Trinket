@@ -132,4 +132,9 @@ To be sure, also change the flock password on the nest and give the new one to e
   at all.
 - Everyone in the flock can read what he has learned (right-click his icon → **What Trinket
   knows**) and can make him forget things.
+- Conversations with Trinket are logged on the nest computer, and its owner can read them.
+- Trinket starts by himself when Windows starts (untick **Start Trinket when Windows starts**
+  in Settings to stop that). If the network or Tailscale is slow to come up after a restart,
+  he keeps trying to reach the nest until it answers, and checks again when a computer
+  wakes from sleep.
 - Only invite people you would be happy to share that with.

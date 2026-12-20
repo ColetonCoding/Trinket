@@ -67,6 +67,8 @@ function showParts() {
   $('passwordPart').hidden = m === 'solo';
   $('keyPart').hidden = m === 'perch';
   $('stash').hidden = m === 'perch';
+  // The log that exists is the one for how this computer runs now, whatever is ticked.
+  $('logs').textContent = current && current.mode === 'perch' ? 'Open connection log' : 'Open his chat logs';
   $('testPart').hidden = m !== 'perch';
   $('testResult').textContent = '';
   $('backupPart').hidden = m === 'perch' || !current || current.mode === 'perch';
@@ -200,5 +202,6 @@ $('restore').addEventListener('click', async () => {
 });
 
 $('stash').addEventListener('click', () => window.settings.openStash());
+$('logs').addEventListener('click', () => window.settings.openLogs());
 
 load();

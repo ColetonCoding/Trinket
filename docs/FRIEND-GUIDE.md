@@ -66,7 +66,8 @@ icon near the clock and choose **Call Trinket over**.
 ## Using him
 
 - **He asks you things.** If you leave a program open that he has never seen, he may ask
-  about it. Type an answer in his bubble and press Enter. Ignore him and the bubble goes away.
+  about it. Type an answer in his bubble and press Enter (Shift+Enter for a new line).
+  Ignore him and the bubble goes away after a minute and a half.
 - **Talk to him.** Click him.
 - **Send a note.** Tell him: "tell Sam I'm on in ten minutes". He flies it over.
 - **Reminders.** "Remind me at 6 to take the bins out."
@@ -87,6 +88,7 @@ icon near the clock and choose **Call Trinket over**.
   **What Trinket knows** (right-click his icon), and he may mention it to others. Do not
   tell him anything you would not tell the group. You can make him forget things there too.
 - While a game or video fills your whole screen, he stays quiet.
+- Conversations with Trinket are logged on the nest computer, and its owner can read them.
 
 ## If something goes wrong
 
