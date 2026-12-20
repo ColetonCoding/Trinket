@@ -1,6 +1,7 @@
 // The two ways Trinket uses Claude:
 //   say()  - Haiku: quick speech-bubble chatter
 //   file() - Sonnet: decides what is worth keeping and where it goes in the stash
+//   idea() - Sonnet: picks what he brings up when he starts a conversation himself
 const sdk = require('@anthropic-ai/sdk');
 const Anthropic = sdk.default || sdk.Anthropic || sdk;
 
@@ -17,17 +18,27 @@ const FILING_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['slug', 'name', 'summary', 'facts', 'is_the_focused_program', 'is_a_favourite_interest'],
+        required: ['slug', 'name', 'summary', 'facts', 'is_the_focused_program'],
         properties: {
           slug: { type: 'string' },
           name: { type: 'string' },
           summary: { type: 'string' },
           facts: { type: 'array', items: { type: 'string' } },
           is_the_focused_program: { type: 'boolean' },
-          is_a_favourite_interest: { type: 'boolean' },
         },
       },
     },
+  },
+};
+
+const IDEA_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['topic', 'angle', 'subject_slug'],
+  properties: {
+    topic: { type: 'string' },
+    angle: { type: 'string' },
+    subject_slug: { type: 'string' },
   },
 };
 
@@ -126,6 +137,20 @@ function createLlm({ apiKey }) {
       if (use.name === 'set_reminder') return { text, reminder: { to: i.for, text: i.message, at: i.at } };
       if (use.name === 'keep_gift') return { text, gift: { name: i.thing } };
       return text;
+    },
+
+    async idea({ system, content }) {
+      const r = await client.beta.messages.create({
+        model: FILING_MODEL,
+        max_tokens: 1500,
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        output_config: { effort: 'low', format: { type: 'json_schema', schema: IDEA_SCHEMA } },
+        system,
+        messages: [{ role: 'user', content }],
+      });
+      if (r.stop_reason === 'refusal' || r.stop_reason === 'max_tokens') return null;
+      return JSON.parse(textOf(r));
     },
 
     async file({ system, content }) {

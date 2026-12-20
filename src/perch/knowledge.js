@@ -23,7 +23,7 @@ function drawList() {
       const star = document.createElement('span');
       star.className = 'star';
       star.textContent = '★';
-      star.title = 'One of his favourite things';
+      star.title = "Fits today's fascination";
       button.append(star);
     }
     button.append(s.name);
@@ -87,7 +87,40 @@ async function open(slug) {
   }
 }
 
+// Today's fascination, and how much he likes everyone in the flock (everyone may see these).
+function likeBar(name, like) {
+  const box = document.createElement('span');
+  box.className = 'like';
+  const heart = document.createElement('span');
+  heart.className = 'heart';
+  heart.textContent = '♥';
+  const bar = document.createElement('span');
+  bar.className = 'bar';
+  for (let i = 0; i < 10; i++) {
+    const cell = document.createElement('i');
+    if (like >= (i + 1) * 10 - 5) cell.className = 'on';
+    bar.append(cell);
+  }
+  box.append(name, heart, bar, String(like));
+  box.title = `He likes ${name}: ${like} of 100`;
+  return box;
+}
+
+async function drawFlock() {
+  const flock = await window.knowledge.flock();
+  if (!flock) return;
+  const today = $('today');
+  today.hidden = !flock.fascination;
+  today.textContent = '';
+  if (flock.fascination) today.append('Today he is fascinated by ', Object.assign(document.createElement('b'), { textContent: flock.fascination }));
+  const likes = $('likes');
+  likes.textContent = '';
+  const everyone = [...(flock.me && Number.isFinite(flock.me.like) ? [{ name: `${flock.me.name} (you)`, like: flock.me.like }] : []), ...flock.people.filter((p) => Number.isFinite(p.like))];
+  for (const p of everyone) likes.append(likeBar(p.name, p.like));
+}
+
 async function load(keep) {
+  drawFlock();
   subjects = (await window.knowledge.list()) || [];
   open(subjects.some((s) => s.slug === keep) ? keep : null);
 }

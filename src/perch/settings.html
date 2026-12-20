@@ -77,8 +77,15 @@
     <label class="field" for="apiKey">Trinket's key</label>
     <p class="hint">An Anthropic API key from console.anthropic.com. It lets him think. Only the nest needs it.</p>
     <input id="apiKey" type="password" autocomplete="off" spellcheck="false">
+    <label class="field" for="talkative">How talkative he is</label>
+    <p class="hint">How often he speaks up on his own, besides asking about new programs.</p>
+    <select id="talkative">
+      <option value="quiet">Quiet: only when something new is open</option>
+      <option value="normal">Normal: mutters now and then, and starts a chat every half hour or so</option>
+      <option value="chatty">Chatty: about twice as often</option>
+    </select>
     <label class="field" for="dailyLimit">Most replies in a day</label>
-    <p class="hint">Each reply costs a little on your key. After this many in one day he says he is tired and waits until tomorrow. 0 means no limit.</p>
+    <p class="hint">Each reply costs a little on your key, and so does each thing he says on his own. After this many in one day he says he is tired and waits until tomorrow. 300 suits Normal; 0 means no limit.</p>
     <input id="dailyLimit" type="number" min="0" max="100000" step="10" style="width: 110px">
   </div>
 

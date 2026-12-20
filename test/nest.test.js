@@ -173,7 +173,7 @@ test('carrying a note: he takes it, flies, hands it over, and tells the sender i
   const sam = s.join('a', 'Sam');
   await until(() => sam.here());
   const riley = s.join('b', 'Riley');
-  assert.deepEqual(sam.last('where').people, [{ id: 'b', name: 'Riley', online: true }]);
+  assert.deepEqual(sam.last('where').people, [{ id: 'b', name: 'Riley', online: true, like: 40 }]);
 
   sam.handle.compose(true);
   sam.handle.focus({ exe: 'EscapeFromTarkov', title: 'x' }); // he does not interrupt note writing
@@ -208,7 +208,7 @@ test('a note for someone who is away waits, and is delivered when they come back
   await until(() => sam.here());
   const riley = s.join('b', 'Riley');
   riley.handle.leave();
-  assert.deepEqual(sam.last('where').people, [{ id: 'b', name: 'Riley', online: false }]);
+  assert.deepEqual(sam.last('where').people, [{ id: 'b', name: 'Riley', online: false, like: 40 }]);
 
   sam.handle.note({ to: 'b', text: 'Call me' });
   assert.match(sam.last('notice').text, /Riley is not around/);
@@ -221,28 +221,58 @@ test('a note for someone who is away waits, and is delivered when they come back
   assert.equal(JSON.parse(fs.readFileSync(path.join(s.root, 'state.json'), 'utf8')).notes.length, 1);
 });
 
-test('favourites: answering him raises fondness, ignoring him lowers it', async (t) => {
+test('the like bar: talking raises it, ignoring and sending him away lower it, silence fades it', async (t) => {
   const s = setup();
   t.after(() => s.nest.stop());
   const sam = s.join('a', 'Sam');
   await until(() => sam.here());
-  assert.equal(s.nest.fondness('a'), 0.5);
+  assert.equal(s.nest.likeOf('a'), 40);
+  assert.equal(sam.last('where').like, 40);
 
   sam.handle.focus({ exe: 'EscapeFromTarkov', title: 'x' });
   await until(() => sam.last('speak'));
-  await sam.handle.say('It is a game');
+  await sam.handle.say('It is a game'); // answering his question: +5
+  await sam.handle.say('You escape with loot'); // +3
+  assert.equal(Math.round(s.nest.likeOf('a')), 48);
+  assert.equal(sam.last('where').like, 48); // he sees his own bar go up
   sam.handle.dismiss();
-  const liked = s.nest.fondness('a');
-  assert.ok(liked > 0.5);
 
-  for (let i = 0; i < 3; i++) {
-    s.tick(25 * 60 * 60 * 1000);
-    sam.handle.focus({ exe: `mystery${i}`, title: 'x' });
-    await until(() => s.brain.convo);
-    await wait(10);
-    sam.handle.dismiss();
-  }
-  assert.ok(s.nest.fondness('a') < liked);
+  s.tick(25 * 60 * 60 * 1000);
+  sam.handle.focus({ exe: 'mystery', title: 'x' });
+  await until(() => s.brain.convo);
+  await wait(10);
+  const before = s.nest.likeOf('a');
+  sam.handle.dismiss(); // ignored: -2
+  assert.ok(Math.abs(s.nest.likeOf('a') - (before - 2)) < 0.01);
+
+  // A day of silence: from 50 it fades by about 19 (the bar loses 1/50 of itself an hour).
+  s.nest._like('a', 50 - s.nest.likeOf('a'));
+  s.tick(24 * 60 * 60 * 1000);
+  assert.equal(Math.round(s.nest.likeOf('a')), 31);
+  // Three days: nearly empty.
+  s.tick(48 * 60 * 60 * 1000);
+  assert.equal(Math.round(s.nest.likeOf('a')), 12);
+
+  // Sent away from the menu: -10, never below 0.
+  sam.handle.shoo(30);
+  assert.equal(Math.round(s.nest.likeOf('a')), 2);
+  sam.handle.shoo(30);
+  assert.equal(s.nest.likeOf('a'), 0);
+  assert.ok(s.nest.fondness('a') > 0); // he still visits now and then
+});
+
+test('the like bar: people from before it get one from their old history, once', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'trinket-nest-'));
+  const stash = new Stash(root);
+  stash.saveState({ people: { a: { name: 'Sam', asked: 10, answered: 10 }, b: { name: 'Riley', asked: 8, answered: 0 }, c: { name: 'New' } } });
+  const brain = new Brain({ stash, llm: null, options: {} });
+  const nest = new Nest({ brain, stash, options: { tickMs: 1e9 } });
+  nest.stop();
+  const people = stash.state().people;
+  assert.equal(Math.round(people.a.like), 40 + Math.round((11 / 12 - 0.5) * 60));
+  assert.equal(people.b.like, 40 + Math.round((0.1 - 0.5) * 60));
+  assert.equal(people.c.like, 40);
+  assert.equal(people.a.asked, undefined);
 });
 
 test('telling him to go away in words: he says goodbye, flies off, and stays away', async (t) => {

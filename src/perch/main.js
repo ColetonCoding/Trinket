@@ -34,7 +34,7 @@ let server = null;
 let link = null; // how this computer talks to the nest, wherever it is
 let ignore = new Set();
 let log = null; // the chat log on the nest; a connection log on the other computers
-const status = { here: false, at: null, shooUntil: 0, people: [], link: 'connected', serverError: '' };
+const status = { here: false, at: null, shooUntil: 0, people: [], link: 'connected', serverError: '', like: null, fascination: '' };
 
 // Where the crow stands inside his window. The window is bigger than he is, to leave
 // room for his speech bubble; normally he is at its bottom-right, or bottom-left when
@@ -88,7 +88,8 @@ function seal(value) {
   return value;
 }
 
-const limitOf = (config) => (Number.isFinite(config.dailyLimit) ? config.dailyLimit : 200); // replies a day
+const limitOf = (config) => (Number.isFinite(config.dailyLimit) ? config.dailyLimit : 300); // replies a day
+const talkOf = (config) => (['quiet', 'normal', 'chatty'].includes(config.talkative) ? config.talkative : 'normal');
 const userNameOf = (config) => config.userName || os.userInfo().username;
 
 function makeLlm(config) {
@@ -102,8 +103,10 @@ function makeLlm(config) {
         if (/^remind me/i.test(said)) { const d = new Date(Date.now() + 4000); const p2 = (x) => String(x).padStart(2, '0'); return { text: '[delighted] I will!', reminder: { to: remindFor[0], text: said.replace(/^remind me (to )?/i, ''), at: `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}` } }; }
         if (/^here, have (.+)$/i.test(said)) return { text: null, gift: { name: /^here, have (.+)$/i.exec(said)[1] } };
         if (/^boo/i.test(said)) return '[startled] Caw! Do not do that.';
+        if (/^\[Write \d+ musings/.test(said)) return '[interested] The wind smells of rain today.\n[delighted] My bottle cap is the shiniest thing on this desk.\n[suspicious] Something in here keeps beeping.\nWhat is that?\n[interested] Clouds are just slow birds.';
         n += 1;
         return n % 2 === 1 ? 'Ooh, what is this you have open? I have never seen it before!' : 'Huh! I did not know that.'; },
+      async idea() { return { topic: 'the bottle cap', angle: 'Ask where bottle caps come from.', subject_slug: '' }; },
       async file() { return { subjects: [{ slug: 'escape-from-tarkov', name: 'Escape from Tarkov', summary: 'A game.', facts: ['It is a game about escaping.'], is_the_focused_program: true }] }; },
     };
   }
@@ -463,6 +466,7 @@ function refreshTray() {
   else if (status.shooUntil) tip = `Trinket is staying away until ${clock(status.shooUntil)}`;
   else if (status.at) tip = `Trinket is visiting ${status.at}`;
   else tip = 'Trinket is at his nest';
+  if (!offline && status.like !== null) tip += `\nHe likes you: ${status.like}`;
   tray.setToolTip(tip);
 
   const items = [];
@@ -489,6 +493,11 @@ function refreshTray() {
     }
   }
   if (spot) items.push({ label: 'Put Trinket back in his corner', click: backToCorner });
+  if (!offline && (status.fascination || status.like !== null)) {
+    items.push({ type: 'separator' });
+    if (status.fascination) items.push({ label: `Today he is fascinated by ${status.fascination}`, enabled: false });
+    if (status.like !== null) items.push({ label: `He likes you: ${status.like} of 100`, enabled: false });
+  }
   items.push({ type: 'separator' });
   if (!offline) items.push({ label: 'What Trinket knows', click: openKnowledge });
   items.push({ label: 'Settings', click: openSettings });
@@ -505,8 +514,11 @@ function onNestEvent(event) {
     status.at = event.at || null;
     status.shooUntil = event.shooUntil || 0;
     status.people = Array.isArray(event.people) ? event.people : [];
+    status.like = Number.isFinite(event.like) ? event.like : null;
+    status.fascination = typeof event.fascination === 'string' ? event.fascination : '';
     refreshTray();
     send({ type: 'people' }); // the note button appears once there is someone to write to
+    send({ type: 'like', value: status.like });
   } else if (event.type === 'link') {
     const words = { connected: 'connected to the nest', lost: 'cannot reach the nest', denied: 'the nest refused the flock password', locked: 'the nest has locked this computer out for a while (too many wrong passwords)', unset: 'no nest address set' };
     if (log && event.state !== status.link) log.write(words[event.state] || event.state);
@@ -526,9 +538,16 @@ function connect(config) {
     return;
   }
   const stash = new Stash(nestDir());
-  brain = new Brain({ stash, llm: makeLlm(config), options: { dailyLimit: limitOf(config), ...(FAKE ? { settleMs: 1500, askIdleMs: Number(process.env.TRINKET_FAKE_IDLE) || 90000 } : {}) } });
+  const fakeTimes = FAKE ? { settleMs: 1500, askIdleMs: Number(process.env.TRINKET_FAKE_IDLE) || 90000, quietAfterChatMs: 3000, quietAfterTypingMs: 3000 } : {};
+  brain = new Brain({ stash, llm: makeLlm(config), options: { dailyLimit: limitOf(config), talkative: talkOf(config), ...fakeTimes } });
   brain.on('problem', (d) => console.error('Trinket problem:', d.why, d.error && d.error.message));
-  nest = new Nest({ brain, stash });
+  nest = new Nest({ brain, stash, options: FAKE && process.env.TRINKET_FAKE_TICK ? { tickMs: Number(process.env.TRINKET_FAKE_TICK) } : {} });
+  if (FAKE && process.env.TRINKET_FAKE_TALK) {
+    // Development only: musings and his own conversations every few seconds.
+    const [musing, initiate] = process.env.TRINKET_FAKE_TALK.split(',').map(Number);
+    brain.nextMusingAt = Date.now() + musing * 1000;
+    brain.nextInitiateAt = Date.now() + initiate * 1000;
+  }
   nest.on('log', (entry) => log.write(entry.line, entry.key ? { key: entry.key } : undefined));
   if (config.mode === 'nest') {
     server = serveNest({
@@ -585,7 +604,10 @@ function start() {
   ipcMain.on('capture', (_e, on) => {
     if (overlay && !overlay.isDestroyed()) overlay.setIgnoreMouseEvents(!on, { forward: true });
   });
-  ipcMain.on('carry', (_e, on) => carry(!!on));
+  ipcMain.on('carry', (_e, on) => {
+    carry(!!on);
+    if (link.carried) link.carried(!!on);
+  });
   ipcMain.handle('fly:prepare', (_e, plan) => planFlight(plan && plan.kind === 'in' ? 'in' : 'out', plan && plan.name));
   ipcMain.handle('fly:go', () => fly());
   ipcMain.on('fly:end', endFlight);
@@ -599,6 +621,11 @@ function start() {
   ipcMain.handle('people', () => status.people);
   ipcMain.handle('know:list', () => link.knowledge());
   ipcMain.handle('know:notes', (_e, slug) => link.notesOn(String(slug)));
+  ipcMain.handle('know:flock', () => ({
+    fascination: status.fascination,
+    me: { name: userNameOf(loadConfig()), like: status.like },
+    people: status.people.map((p) => ({ name: p.name, like: Number.isFinite(p.like) ? p.like : null })),
+  }));
   ipcMain.handle('know:forget', (_e, what) => link.forget({ slug: String(what.slug), day: what.day, fact: what.fact }));
   ipcMain.handle('ready', () => ({ away: !status.here, flip: !!(spot && spot.flip) }));
 
@@ -612,6 +639,7 @@ function start() {
       nestAddress: c.nestAddress || '',
       ignore: (c.ignore || []).join('\n'),
       dailyLimit: limitOf(c),
+      talkative: talkOf(c),
       autoStart: c.autoStart !== false,
       addresses: localAddresses(),
       port: DEFAULT_PORT,
@@ -627,6 +655,7 @@ function start() {
     c.ignore = String(values.ignore || '').split(/[\n,]/).map((s) => s.trim().replace(/\.exe$/i, '')).filter(Boolean);
     c.nestAddress = String(values.nestAddress || '').trim().slice(0, 200);
     c.autoStart = !!values.autoStart;
+    if (['quiet', 'normal', 'chatty'].includes(values.talkative)) c.talkative = values.talkative;
     if (values.dailyLimit !== undefined && values.dailyLimit !== '') c.dailyLimit = Math.max(0, Math.min(100000, Math.round(Number(values.dailyLimit)) || 0));
     const key = String(values.apiKey || '').trim();
     if (key) c.apiKey = seal(key);
@@ -644,7 +673,7 @@ function start() {
       return { ok: true, restarting: true };
     }
     ignore = new Set(c.ignore.map((s) => s.toLowerCase()));
-    if (brain) brain.configure({ llm: makeLlm(c), dailyLimit: limitOf(c) });
+    if (brain) brain.configure({ llm: makeLlm(c), dailyLimit: limitOf(c), talkative: talkOf(c) });
     link.rename(c.userName);
     return { ok: true, hasKey: !!unseal(c.apiKey) };
   });

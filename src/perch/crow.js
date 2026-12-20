@@ -322,8 +322,31 @@ $('letterDone').addEventListener('click', () => finishLetter());
 $('letterReply').addEventListener('click', () => finishLetter(openLetter && openLetter.fromId));
 
 // ---- what the nest tells us ----
+// ---- how much he likes you ----
+let likeShown = null;
+let pulseTimer = null;
+function showLike(value) {
+  const box = $('like');
+  if (!Number.isFinite(value)) {
+    box.hidden = true;
+    likeShown = null;
+    return;
+  }
+  box.querySelectorAll('.bar i').forEach((cell, i) => cell.classList.toggle('on', value >= (i + 1) * 10 - 5));
+  box.hidden = false;
+  if (likeShown !== null && value > likeShown) {
+    box.classList.remove('pulse');
+    void box.offsetWidth; // start the beat again
+    box.classList.add('pulse');
+    clearTimeout(pulseTimer);
+    pulseTimer = setTimeout(() => box.classList.remove('pulse'), 800);
+  }
+  likeShown = value;
+}
+
 function show(event) {
   if (event.type === 'people') return refreshPeople();
+  if (event.type === 'like') return showLike(event.value);
   if (event.type === 'flip') return document.body.classList.toggle('flip', !!event.on);
   stopWalking();
   if (event.type === 'letter') {
@@ -478,7 +501,8 @@ crow.addEventListener('click', () => {
   stopHoverTimers();
   if (carried) return putDown();
   if (jumping) return;
-  if (view === 'none') window.trinket.poke();
+  // Clicking him while he mutters to himself (no reply box) starts a conversation.
+  if (view === 'none' || (view === 'speech' && reply.hidden)) window.trinket.poke();
   else if (view === 'speech') input.focus();
 });
 

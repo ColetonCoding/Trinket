@@ -44,7 +44,9 @@ Do this on the computer that stays on.
 5. **Flock password**: make one up. Everyone who connects types the same one.
 6. **Trinket's key**: paste the key. It is stored encrypted on this computer and never
    leaves it.
-7. **Most replies in a day**: leave it at 200, or lower it if you want to spend less.
+7. **How talkative he is**: Normal is a good start. Quiet means he only asks about new
+   programs; Chatty is about twice as talkative as Normal.
+   **Most replies in a day**: leave it at 300, or lower it if you want to spend less.
 8. Press **Save**. Trinket restarts.
 9. Windows asks whether Trinket may use the network. Tick **Private networks** and choose
    **Allow**.

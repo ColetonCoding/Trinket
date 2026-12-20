@@ -108,6 +108,7 @@ async function load() {
   $('nestAddress').value = current.nestAddress;
   $('ignore').value = current.ignore;
   $('dailyLimit').value = current.dailyLimit;
+  $('talkative').value = current.talkative;
   $('autoStart').checked = current.autoStart;
   const select = $('backups');
   select.textContent = '';
@@ -148,6 +149,7 @@ $('save').addEventListener('click', async () => {
     nestAddress: $('nestAddress').value,
     ignore: $('ignore').value,
     dailyLimit: $('dailyLimit').value,
+    talkative: $('talkative').value,
     autoStart: $('autoStart').checked,
   });
   $('apiKey').value = '';

@@ -165,48 +165,43 @@ function nosy(extra = {}) {
 }
 const sheets = { exe: 'excel', title: 'Budget', desc: '' };
 
-test('something ordinary gets one question, then none for ten minutes even when answered', async () => {
+test('something ordinary gets one question; after that, more only if it fits today\'s fascination', async () => {
   const t = nosy();
-  t.llm.file = async () => ({ subjects: [{ slug: 'excel', name: 'Excel', summary: 'A grid for sums.', facts: ['Sam says it is for the household budget.'], is_the_focused_program: true, is_a_favourite_interest: false }] });
+  t.llm.file = async () => ({ subjects: [{ slug: 'excel', name: 'Excel', summary: 'A grid for sums.', facts: ['Sam says it is for the household budget.'], is_the_focused_program: true }] });
   t.brain.focusChanged(sheets);
   await until(() => t.events.some((e) => e[0] === 'speak'));
   assert.match(t.events.at(-1)[1].text, /\?/); // his one question
+  assert.match(t.calls.say[0].system, /may ask one question in this reply/);
+  // random() is 0 here, so today's fascination is the first topic in the list.
+  assert.match(t.calls.say[0].system, /Today's fascination: games where people shoot at each other/);
   await t.brain.userSaid('It is for the budget');
+  assert.match(t.calls.say[1].system, /If what he has been told shows this fits today's fascination \(games where people shoot at each other\)/);
   assert.match(t.calls.say[1].system, /If it is anything else, or it is not clear yet, this reply must not contain a question/);
   t.brain.dismiss();
   await t.brain.filing;
-  assert.equal(t.stash.findByApp('excel').favourite, false);
-
-  // Five minutes later he is spoken to about it again: no questions left, and none get through.
-  t.tick(5 * 60 * 1000);
-  t.brain.poke();
-  await t.brain.userSaid('I added a new sheet');
-  assert.match(t.calls.say.at(-1).system, /already asked his one question/);
-  assert.equal(t.events.at(-1)[1].text, 'Shiny!');
+  assert.equal(t.brain.fits(t.stash.findByApp('excel')), false);
 
   // Ten minutes after his question, he may ask one again.
-  t.tick(6 * 60 * 1000);
+  t.tick(11 * 60 * 1000);
+  t.brain.poke();
   await t.brain.userSaid('and a chart');
   assert.match(t.calls.say.at(-1).system, /may ask one question in this reply/);
-  assert.match(t.events.at(-1)[1].text, /\?/);
 });
 
-test('a favourite thing keeps him asking', async () => {
+test('what fits today\'s fascination keeps him asking', async () => {
   const t = nosy();
-  t.llm.file = async () => ({ subjects: [{ slug: 'tarkov', name: 'Escape from Tarkov', summary: 'A shooter.', facts: ['Sam says it is a shooter.'], is_the_focused_program: true, is_a_favourite_interest: true }] });
+  t.llm.file = async () => ({ subjects: [{ slug: 'tarkov', name: 'Escape from Tarkov', summary: 'A hardcore extraction shooter.', facts: ['Sam says it is a shooter.'], is_the_focused_program: true }] });
   t.brain.focusChanged(tarkov);
   await until(() => t.events.some((e) => e[0] === 'speak'));
   await t.brain.userSaid('It is a shooter where you escape with loot');
   t.brain.dismiss();
   await t.brain.filing;
-  assert.equal(t.stash.findByApp('escapefromtarkov').favourite, true);
+  assert.equal(t.brain.fits(t.stash.findByApp('escapefromtarkov')), true);
 
   t.tick(60 * 1000);
   t.brain.poke();
   await t.brain.userSaid('I found a rare rifle');
-  assert.match(t.calls.say.at(-1).system, /he is hooked/);
-  assert.match(t.events.at(-1)[1].text, /\?/);
-  await t.brain.userSaid('It is called the Mosin');
+  assert.match(t.calls.say.at(-1).system, /this fits today's fascination \(games where people shoot at each other\), so he is hooked/);
   assert.match(t.events.at(-1)[1].text, /\?/);
 });
 

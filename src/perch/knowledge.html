@@ -36,12 +36,25 @@
   button.plain { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid #23212b; background: transparent; color: #23212b; cursor: pointer; }
   .empty { color: #5d5a68; padding: 30px 10px; }
   [hidden] { display: none !important; }
+  #flock { margin-left: auto; text-align: right; font-size: 13px; color: #5d5a68; }
+  #today { margin-bottom: 4px; }
+  #today b { color: #23212b; }
+  #likes { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: flex-end; }
+  .like { display: inline-flex; align-items: center; gap: 5px; }
+  .like .bar { display: inline-flex; gap: 1px; padding: 1px; border: 1px solid #23212b; background: #fffdf8; }
+  .like .bar i { width: 4px; height: 7px; background: #e4e0d7; }
+  .like .bar i.on { background: #c2384f; }
+  .like .heart { color: #c2384f; font-size: 12px; }
 </style>
 </head>
 <body>
   <header>
     <img src="../../assets/crow/interested.png" alt="">
     <div><h1>What Trinket knows</h1><div id="count"></div></div>
+    <div id="flock">
+      <div id="today" hidden></div>
+      <div id="likes" title="How much he likes each of you. It goes up when you talk to him and slowly fades when you do not."></div>
+    </div>
   </header>
   <main>
     <div id="side">
@@ -52,7 +65,7 @@
       <div id="nothing" class="empty"></div>
       <div id="subject" hidden>
         <h2 id="name"></h2>
-        <div id="favourite" class="tag" hidden>One of his favourite things</div>
+        <div id="favourite" class="tag" hidden>Fits today's fascination</div>
         <p id="summary"></p>
         <div id="days"></div>
         <div class="row">

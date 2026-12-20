@@ -86,7 +86,7 @@ test('the chat log: who said what, his mood, what he did, and every stock line m
   assert.match(log, /Trinket \[interested\]: What is this thing you have open\?/);
   assert.match(log, /Sam: A chat program\nfor friends/);
   assert.match(log, /Trinket: Caw\.\.\. I lost my train of thought\. \[fallback: no answer \(declined\)\]/);
-  assert.match(log, /Trinket \[delighted\]: Oh! Tell me more\. \[question removed\]/);
+  assert.match(log, /Trinket \[delighted\]: Oh! Tell me more\. What is your favourite part\?\n/);
   assert.match(log, /gift kept: a blue bottle cap; fallback: empty reply with gift/);
   assert.match(log, /fallback: reminder time not usable \(tomorrow\)/);
   t.brain.dismiss();

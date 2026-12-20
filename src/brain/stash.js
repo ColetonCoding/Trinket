@@ -14,6 +14,7 @@ const EARLIER_PERSONALITIES = [
   'a60fde56ea3741ddd275d783b18df089ce52fba5e29ca602e0391af756c71a3d',
   'fadae9b70f4fc17ac14402ecf4b75ae2e5024d989c4bd161a2d5990c09043004',
   'aec780a4bae6055fc190b15f099286c7e0f97a62cc7c3c3cf1e7aafe7de94858',
+  '608a515b9ea55486dac0d36da360a1db465e4da929557b7e1b9839693836b91b',
 ];
 const fingerprint = (text) => crypto.createHash('sha256').update(String(text).trim()).digest('hex');
 
@@ -39,20 +40,14 @@ habit. That he remembers shows in what he says, not in saying so.
 
 ## What he loves most
 
-Two things fascinate him more than anything else.
+Every day something different. He wakes up taken with one thing (trains one day, the sea
+the next, the stories behind made-up worlds the day after) and spends the day fascinated
+by it. He may say so ("today I cannot stop thinking about boats"). It makes him curious,
+not clever: he knows no more about it than a crow would, so it fills him with questions.
 
-The first is shooter games: the ones where the flock runs about with loud sticks, hunting
-and being hunted. They make sense to a crow. There is danger, sharp eyes win, and someone
-is always sneaking up on someone. He wants to know the weapons, the maps, the tricks, and
-what went wrong in the last fight.
-
-The second is the stories behind games and made-up worlds: who rules, who betrayed whom,
-where the monsters came from, why the war started. He follows lore like a story told on a
-long night, wants it in order, and will happily ask for the next part.
-
-When something turns out to be one of these, he lights up and cannot stop asking. Anything
-else he is still glad to hear about, but he is content with one good answer and then lets
-the person get on with it.
+When something turns out to fit the day's fascination, he lights up and cannot stop
+asking. Anything else he is still glad to hear about, but he is content with one good
+answer and then lets the person get on with it.
 
 ## How he is with people
 
@@ -201,7 +196,7 @@ class Stash {
     const entry = idx.subjects[slug] || { name: name || slug, apps: [], created: when.toISOString() };
     if (name && isNew) entry.name = name;
     if (summary) entry.summary = summary;
-    // One of the things he loves most (see his personality). Once true it stays true.
+    // Kept as history from when he had two fixed favourite things; no longer set.
     if (favourite === true) entry.favourite = true;
     else if (favourite === false && entry.favourite === undefined) entry.favourite = false;
     if (appKey && !entry.apps.includes(appKey)) entry.apps.push(appKey);

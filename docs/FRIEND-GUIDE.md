@@ -69,6 +69,13 @@ icon near the clock and choose **Call Trinket over**.
   about it. Type an answer in his bubble and press Enter (Shift+Enter for a new line).
   Ignore him and the bubble goes away after a minute and a half.
 - **Talk to him.** Click him.
+- **He talks to himself.** Now and then he mutters something that needs no answer; it
+  fades by itself. Click him if you want to chat. Every so often he also starts a
+  conversation of his own.
+- **He has a different fascination every day.** Right-click his icon to see today's.
+- **He likes people who talk to him.** The little heart and bar beside him show how much
+  he likes you. Talking to him fills it; it slowly empties when you do not. He visits
+  people he likes more often. Everyone's bars are under **What Trinket knows**.
 - **Send a note.** Tell him: "tell Sam I'm on in ten minutes". He flies it over.
 - **Reminders.** "Remind me at 6 to take the bins out."
 - **Give him things.** "Here, have this bottle cap." He keeps a collection.

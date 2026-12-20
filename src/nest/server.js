@@ -130,6 +130,7 @@ function serveNest({ nest, password, port = DEFAULT_PORT, onError, onLog = () =>
       else if (m.type === 'shoo') handle.shoo(Math.max(0, Math.min(24 * 60, Number(m.minutes) || 0)));
       else if (m.type === 'rename') handle.rename(text(m.name, 40));
       else if (m.type === 'compose') handle.compose(!!m.on);
+      else if (m.type === 'carried') handle.carried(!!m.on);
       else if (m.type === 'note') handle.note({ to: text(m.to, 64), text: text(m.text, MAX_NOTE) });
       else if (m.type === 'noteRead') handle.noteRead(text(m.id, 64));
       else if (m.type === 'ask') {

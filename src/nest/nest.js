@@ -55,6 +55,28 @@ function sentAway(text) {
 
 const SHINIES = '~shinies';
 
+// How much he likes each person: a bar from 0 to 100, starting at 40. It rises when they
+// talk to him and sinks slowly when they do not, so it shows who has been paying him
+// attention lately.
+//
+// The sinking is a slow fade toward 0: the bar loses 1/50 of itself each hour
+// (value * e^(-hours / 50)). Around the middle that is about 1 point an hour:
+//   from 50, a day without him loses 50 * (1 - e^(-24/50)) = about 19 points;
+//   three days of silence leave 50 * e^(-72/50) = about 12 (nearly empty).
+// One ordinary conversation a day (he asks, they answer: +5, then four or five more
+// messages at +3 each) adds about 17 to 20, which keeps the bar near the middle. Talking
+// to him more pushes it up, where each day's fade is bigger, so it settles rather than
+// sticking at 100.
+const LIKE = {
+  start: 40,
+  fadeHours: 50,
+  talk: 3, // each message they send him
+  answer: 5, // answering a question he opened with (instead of the +3)
+  gift: 8,
+  sentAway: -10, // in words or from the menu
+  ignored: -2, // a question of his that nobody answered
+};
+
 class Nest extends EventEmitter {
   constructor({ brain, stash, options = {} }) {
     super();
@@ -70,18 +92,24 @@ class Nest extends EventEmitter {
     this.stayUntil = 0;
     this.reading = null; // id of the note he is holding out to someone
     this.holding = false; // someone is writing a note for him to carry
+    this.carried = false; // he is riding someone's mouse pointer
 
     for (const type of ['thinking', 'speak', 'hide', 'stashed']) {
       brain.on(type, (data) => this._sendTo(this.location, { type, ...data }));
     }
     brain.flock = () => this._others(this.location).map((p) => p.name);
     brain.on('log', (entry) => this.emit('log', entry));
+    brain.likeOf = () => (this.location ? this.likeOf(this.location) : null);
+    brain.flockNow = () => this._flockNow();
+    brain.on('heard', ({ answering }) => this._like(this.location, answering ? LIKE.answer : LIKE.talk));
+    brain.on('gift', () => this._like(this.location, LIKE.gift));
     brain.on('note', (note) => this._noteFromChat(note));
     brain.on('reminder', (r) => this._reminderFromChat(r));
     brain.on('ended', (result) => {
-      this._score(this.location, result || {});
+      if (result && !result.answered && result.kind !== 'chat') this._like(this.location, LIKE.ignored);
       this._afterConversation();
     });
+    this._migrateLikes();
     this.timer = setInterval(() => this.tick(), this.o.tickMs);
     if (this.timer.unref) this.timer.unref();
   }
@@ -102,11 +130,13 @@ class Nest extends EventEmitter {
     clearTimeout(this._flight);
     clearTimeout(this._readTimer);
     clearTimeout(this._holdTimer);
+    clearTimeout(this._carryTimer);
   }
 
   knowledge() {
+    // The star now marks what fits today's fascination.
     const subjects = this.stash.subjects()
-      .map((s) => ({ slug: s.slug, name: s.name, summary: s.summary || '', favourite: !!s.favourite, updated: s.updated || s.created || '' }))
+      .map((s) => ({ slug: s.slug, name: s.name, summary: s.summary || '', favourite: this.brain.fits(s), updated: s.updated || s.created || '' }))
       .sort((a, b) => a.name.localeCompare(b.name));
     // His collection of small gifts is shown as the first thing he knows about.
     return [{ slug: SHINIES, name: 'His shinies', summary: 'Small things the flock has given him. To give him one, tell him so: "here, have this bottle cap".', favourite: false, shinies: true }, ...subjects];
@@ -190,17 +220,40 @@ class Nest extends EventEmitter {
         if (mine() && this.location === id) this.brain.dismiss();
       },
       poke: () => mine() && this.call(id),
-      shoo: (minutes) => mine() && this.shoo(id, minutes),
+      shoo: (minutes) => {
+        if (!mine()) return;
+        if (minutes > 0) this._like(id, LIKE.sentAway);
+        this.shoo(id, minutes);
+      },
       compose: (on) => mine() && this._compose(id, on),
       note: (note) => mine() && this._takeNote(device, note || {}),
       noteRead: (noteId) => mine() && this._noteRead(id, noteId),
+      carried: (on) => mine() && this._carried(id, on),
       leave: () => mine() && this._drop(device),
     };
+  }
+
+  // Someone picked him up on their pointer: he does not start anything while riding it.
+  _carried(id, on) {
+    clearTimeout(this._carryTimer);
+    this.carried = !!on && this.location === id;
+    if (this.carried) this._carryTimer = setTimeout(() => { this.carried = false; }, 10 * MINUTE);
+  }
+
+  // What the others at their computers are busy with, when he has been taught about it.
+  // Only a subject's name, never a window title (the same rule as his news on arrival).
+  _flockNow() {
+    const now = this.now();
+    return [...this.devices.values()]
+      .filter((d) => d.id !== this.location && d.focus && now - d.lastActive < this.o.activeMs)
+      .map((d) => ({ name: d.name, subject: (this.brain.knows(d.focus) || {}).name }))
+      .filter((x) => x.subject);
   }
 
   _drop(device, replaced) {
     if (!replaced) this._log(`${device.name}'s computer disconnected`);
     this.devices.delete(device.id);
+    if (this.location === device.id) this.carried = false;
     if (this.pendingCall === device.id) this.pendingCall = null;
     if (this.location === device.id) {
       clearTimeout(this._readTimer);
@@ -222,25 +275,64 @@ class Nest extends EventEmitter {
   _remember(id, name) {
     const state = this.stash.state();
     state.people = state.people || {};
-    state.people[id] = { ...(state.people[id] || {}), name, lastSeen: this.now() };
+    const known = state.people[id] || { like: LIKE.start, likeAt: this.now() };
+    state.people[id] = { ...known, name, lastSeen: this.now() };
     this.stash.saveState(state);
   }
 
-  // After each conversation: did he ask, and did they answer? Old history slowly fades.
-  _score(id, { kind, answered }) {
+  // The like bar, 0 to 100, as it is right now (see LIKE).
+  likeOf(id) {
+    const person = (this.stash.state().people || {})[id];
+    if (!person) return LIKE.start;
+    const { value, at } = this._likeBase(person);
+    const hours = Math.max(0, this.now() - at) / (60 * MINUTE);
+    return Math.max(0, Math.min(100, value * Math.exp(-hours / LIKE.fadeHours)));
+  }
+
+  // The stored value and when it was set. People from before the like bar get one from
+  // their old answered/asked history (strangers then were 0.5, which becomes 40).
+  _likeBase(person) {
+    if (typeof person.like === 'number' && typeof person.likeAt === 'number') return { value: person.like, at: person.likeAt };
+    let value = LIKE.start;
+    if (typeof person.asked === 'number' || typeof person.answered === 'number') {
+      const old = Math.max(0.1, Math.min(1.5, ((person.answered || 0) + 1) / ((person.asked || 0) + 2)));
+      value = Math.max(0, Math.min(100, Math.round(LIKE.start + (old - 0.5) * 60)));
+    }
+    return { value, at: this.now() };
+  }
+
+  // Once: everyone known from before the like bar gets a bar from their old history.
+  _migrateLikes() {
+    const state = this.stash.state();
+    let changed = false;
+    for (const person of Object.values(state.people || {})) {
+      if (typeof person.like === 'number' && typeof person.likeAt === 'number') continue;
+      const { value, at } = this._likeBase(person);
+      person.like = value;
+      person.likeAt = at;
+      delete person.asked;
+      delete person.answered;
+      changed = true;
+    }
+    if (changed) this.stash.saveState(state);
+  }
+
+  _like(id, delta) {
     const state = this.stash.state();
     const person = (state.people || {})[id];
-    if (!person) return;
-    person.asked = (person.asked || 0) * 0.97 + (kind === 'chat' ? 0 : 1);
-    person.answered = (person.answered || 0) * 0.97 + (answered ? 1 : 0);
+    if (!person || !delta) return;
+    const before = this.likeOf(id);
+    person.like = Math.max(0, Math.min(100, before + delta));
+    person.likeAt = this.now();
+    delete person.asked; // the old way of keeping score
+    delete person.answered;
     this.stash.saveState(state);
+    this._tellEveryone(); // everyone may see everyone's bar
   }
 
-  // 0.1 (ignores him) to 1.5 (talks to him a lot). Strangers start at 0.5.
+  // Used to pick where he goes: never zero, so someone he hardly sees still gets visits.
   fondness(id) {
-    const person = (this.stash.state().people || {})[id] || {};
-    const value = ((person.answered || 0) + 1) / ((person.asked || 0) + 2);
-    return Math.max(0.1, Math.min(1.5, value));
+    return 0.15 + this.likeOf(id) / 100;
   }
 
   // ---- carrying notes -------------------------------------------------------------
@@ -393,6 +485,7 @@ class Nest extends EventEmitter {
   // Told to go away in words: he says goodbye, then leaves like a tray-menu shoo.
   _sendAway(id, minutes) {
     this._log(`sent away in words by ${this._nameOf(id)} for ${minutes} minutes`);
+    this._like(id, LIKE.sentAway);
     this.brain.sendOff(GOODBYES[Math.floor(this.random() * GOODBYES.length)]);
     setTimeout(() => {
       if (this.location !== id) return;
@@ -443,7 +536,7 @@ class Nest extends EventEmitter {
 
   _pick(except) {
     // Favourites: the more someone answers him, the likelier he visits them.
-    const list = this._candidates(except).map((d) => ({ id: d.id, weight: 0.2 + this.fondness(d.id) }));
+    const list = this._candidates(except).map((d) => ({ id: d.id, weight: this.fondness(d.id) }));
     if (!list.length) return null;
     let roll = this.random() * list.reduce((sum, c) => sum + c.weight, 0);
     for (const c of list) {
@@ -495,7 +588,7 @@ class Nest extends EventEmitter {
       if (device && !this.shooUntil(id)) {
         this.location = id;
         const stay = this.o.minStayMs + this.random() * (this.o.maxStayMs - this.o.minStayMs);
-        this.stayUntil = this.now() + stay * (0.6 + 0.6 * Math.min(1, this.fondness(id))); // longer with favourites
+        this.stayUntil = this.now() + stay * (0.6 + 0.8 * (this.likeOf(id) / 100)); // longer with people he likes
         this.brain.arrive({ name: device.name, focus: device.focus });
         this._sendTo(id, { type: 'away', on: false, from: fromName });
         this._tellEveryone();
@@ -532,7 +625,9 @@ class Nest extends EventEmitter {
     const here = this.devices.get(this.location);
     if (!here) return this._wander();
     const personGone = now - here.lastActive >= this.o.activeMs;
-    if (now >= this.stayUntil || personGone) this._wander();
+    if (now >= this.stayUntil || personGone) return this._wander();
+    // Nothing else going on: he may mutter something, or start a conversation himself.
+    this.brain.idleTick({ active: true, carried: this.carried });
   }
 
   // ---- telling computers what is going on -----------------------------------------
@@ -554,9 +649,11 @@ class Nest extends EventEmitter {
       here: this.location === device.id,
       at: host && host.id !== device.id ? host.name : null,
       shooUntil: this.shooUntil(device.id),
+      like: Math.round(this.likeOf(device.id)),
+      fascination: this.brain.llm ? this.brain.today().topic : '',
       people: Object.entries(this.stash.state().people || {})
         .filter(([id]) => id !== device.id)
-        .map(([id, p]) => ({ id, name: p.name, online: this.devices.has(id) })),
+        .map(([id, p]) => ({ id, name: p.name, online: this.devices.has(id), like: Math.round(this.likeOf(id)) })),
     });
   }
 

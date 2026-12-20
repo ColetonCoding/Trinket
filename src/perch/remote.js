@@ -148,6 +148,7 @@ function connectToNest({ address, password, id, name, onEvent, heartbeatMs = 30 
     poke: () => send({ type: 'poke' }),
     shoo: (minutes) => send({ type: 'shoo', minutes }),
     compose: (on) => send({ type: 'compose', on }),
+    carried: (on) => send({ type: 'carried', on }),
     note: ({ to, text }) => send({ type: 'note', to, text }),
     noteRead: (noteId) => send({ type: 'noteRead', id: noteId }),
     knowledge: () => ask('knowledge', {}, []),

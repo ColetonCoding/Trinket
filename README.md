@@ -36,8 +36,19 @@ then wanders to another. Right-click his icon near the clock to **call him over*
 or to **keep him away** from your computer for a while. If he is in the middle of
 a conversation when called, he finishes it first.
 
-He has favourites: he visits people who answer him more often, and stays with
-them longer.
+### How much he likes you
+
+Trinket keeps a like bar for each person, from 0 to 100, starting at 40. It goes up when
+you talk to him (+3 a message, +5 for answering a question he asked, +8 for a gift) and
+down when you ignore a question (-2) or send him away (-10). Left alone it slowly fades:
+about a point an hour around the middle, so one ordinary conversation a day keeps it
+steady, and a few days of silence empty it. He visits people with fuller bars more often
+and stays longer, and is a little warmer with them (and a touch aloof with people who
+ignore him). Everyone still gets visits.
+
+While he is on your computer a small heart and bar beside him shows your bar, and it
+beats when it goes up. **What Trinket knows** shows everyone's bars, and the icon near
+the clock says "He likes you: 72".
 
 ### Notes
 
@@ -82,11 +93,27 @@ clock and choose **Send a note with Trinket**.
 - **Full-screen games and films.** While the program in front fills the whole
   screen he does not speak up by himself. He saves his question for when you come
   out of it. Notes and reminders from other people still arrive.
-- **A daily limit.** In Settings on the nest, **Most replies in a day** (200 unless
-  you change it) caps what he can cost. Past it he says he is tired until tomorrow.
+- **A daily limit.** In Settings on the nest, **Most replies in a day** (300 unless
+  you change it) caps what he can cost, including what he says on his own. Past it he
+  says he is tired until tomorrow.
+- **Today's fascination.** Every day he is taken with one thing (trains, the sea,
+  music, the lore of made-up worlds, or something from his stash), never the same two
+  days running. When something fits it he cannot stop asking; anything else gets one
+  question and then he lets you be. He may tell you what it is, but it only makes him
+  curious: he still knows nothing about it unless the flock teaches him. It is shown at
+  the top of **What Trinket knows** and in the menu of his icon near the clock, and the
+  star in **What Trinket knows** marks subjects that fit it.
+- **He speaks up on his own.** Now and then he mutters something to himself (a crow
+  thought, the weather, something he was told, a shiny). Those lines need no answer and
+  fade by themselves; click him while one is up to start a chat. Every half hour or so
+  he also starts a conversation of his own, usually following up on something you told
+  him. In Settings on the nest, **How talkative he is**: Quiet (only asks about new
+  programs, as before), Normal, or Chatty (about twice as often). He never does this
+  while something fills the screen, while you are typing to him or just after, while he
+  is carrying a note or riding your pointer, or when you are away from the computer.
 
-He will not pester: after speaking up he stays quiet for 10 minutes, and if you
-ignore his question about a program twice he stops asking about it.
+He will not pester: after speaking up he stays quiet for 10 minutes (5 when Chatty),
+and if you ignore his question about a program twice he stops asking about it.
 
 ## What he can see
 

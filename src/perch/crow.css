@@ -88,6 +88,19 @@ body.flip #chip { right: auto; left: 30px; }
 #chip { position: absolute; right: 30px; bottom: 162px; max-width: 300px; padding: 7px 12px; border-radius: 12px; background: #23212e; color: #f6f4ee;
   font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,.3); animation: pop .18s ease-out; overflow-wrap: anywhere; }
 
+/* ---- how much he likes you ---- */
+#like { position: absolute; right: 140px; bottom: 9px; display: flex; align-items: center; gap: 4px; pointer-events: none; }
+#like[hidden] { display: none; }
+#like svg { display: block; filter: drop-shadow(0 0 1px #23212e) drop-shadow(0 1px 0 rgba(0,0,0,.35)); }
+#like .bar { display: flex; gap: 1px; padding: 1px; background: #23212e; box-shadow: 0 1px 2px rgba(0,0,0,.35); }
+#like .bar i { display: block; width: 4px; height: 6px; background: #4a4458; }
+#like .bar i.on { background: #e0566d; }
+#like.pulse svg { animation: beat .35s ease-out 2; }
+body.flip #like { right: auto; left: 140px; }
+/* Only while he is standing here: not in flight, not riding the pointer, not mid-jump. */
+#crow.away ~ #like, #crow.flying ~ #like, #crow.carried ~ #like, #crow.turning ~ #like, #crow.leap ~ #like { visibility: hidden; }
+@keyframes beat { 50% { transform: scale(1.45) } }
+
 @media (prefers-reduced-motion: reduce) {
-  #bird, #crow.hop #bird, #crow.carried #bird, #crow.leap #bird { animation: none; }
+  #bird, #crow.hop #bird, #crow.carried #bird, #crow.leap #bird, #like.pulse svg { animation: none; }
 }
