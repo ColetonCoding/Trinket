@@ -1,8 +1,11 @@
 name: Build Windows installer
 
+# main -> the "latest" release that everyone installs (version 0.4.<run>).
+# next -> a separate "test" pre-release for trying changes on one computer first
+#         (version 0.5.<run>-test). It never touches the "latest" release or its latest.yml.
 on:
   push:
-    branches: [main]
+    branches: [main, next]
   workflow_dispatch:
 
 permissions:
@@ -11,6 +14,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      TRINKET_TEST_KEY: ${{ secrets.TRINKET_TEST_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,12 +31,37 @@ jobs:
           # Show the failing test on the run's summary page.
           echo "::error::$(grep -A 28 '^not ok' test.log | head -60 | sed 's/%/%25/g' | tr '\n' '~' | sed 's/~/%0A/g')"
           exit 1
+
+      # Checks on a real Windows machine, before anything is built.
+      - name: Check the focus helper under Windows PowerShell 5.1
+        timeout-minutes: 2
+        run: node scripts/ci/check-helper.js
+      - name: Check the app itself (pretend brain, driven like a person would)
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          # Only the protocol client is needed: it talks to the app's own Chromium.
+          npm install --no-save playwright-core@1.63.0
+          node scripts/ci/check-app.js
+      - name: Check the real brain (only when the TRINKET_TEST_KEY secret exists)
+        if: env.TRINKET_TEST_KEY != ''
+        timeout-minutes: 5
+        run: node scripts/ci/live-brain.js
+
       # Every build gets its own version number, shown in his tray menu.
       # Trinket no longer updates himself. latest.yml is still published so that copies from
       # the short time when he did (0.4.6 to 0.4.8) move on to a version without the updater.
-      - run: npm version 0.4.${{ github.run_number }} --no-git-tag-version
+      - name: Set the version
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF_NAME" = "next" ]; then
+            npm version "0.5.${{ github.run_number }}-test" --no-git-tag-version
+          else
+            npm version "0.4.${{ github.run_number }}" --no-git-tag-version
+          fi
       - run: npm run dist
       - name: Publish the installer on the Releases page
+        if: github.ref_name == 'main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,3 +71,15 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Trinket (latest build)" \
             --notes "Download Trinket-Setup.exe below and run it. Windows will warn that it does not recognise the app: choose More info, then Run anyway."
+      - name: Publish the test installer as a pre-release
+        if: github.ref_name == 'next'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete test --cleanup-tag --yes || true
+          gh release create test dist/Trinket-Setup.exe \
+            --target "$GITHUB_SHA" \
+            --prerelease --latest=false \
+            --title "Trinket (test build)" \
+            --notes "A test build of Trinket ($(node -p "require('./package.json').version")), for trying changes on one computer before everyone gets them. Download Trinket-Setup.exe below and run it. To go back, install the normal build from the Trinket (latest build) release."

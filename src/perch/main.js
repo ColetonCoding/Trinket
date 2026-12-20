@@ -19,6 +19,8 @@ const { backupIfDue, listBackups, restoreBackup } = require('../nest/backup');
 const { watchDesktop } = require('./focus');
 
 const FAKE = process.env.TRINKET_FAKE === '1'; // development only: no Claude, pretend focus changes
+// Development only: keep a test run's settings and memory in a folder of its own.
+if (FAKE && process.env.TRINKET_FAKE_HOME) app.setPath('userData', process.env.TRINKET_FAKE_HOME);
 const WIDTH = 400;
 const HEIGHT = 440;
 
@@ -745,7 +747,7 @@ function start() {
   }
   watcher = watchDesktop({
     dir: app.getPath('userData'),
-    onFocus: report,
+    onFocus: FAKE ? () => {} : report, // a test run only sees its pretend program
     onTaskbar: taskbarMoved,
     onError: (e) => console.error('desktop watcher:', e.message),
     onRestart: (code) => log.write(`the helper that watches which program is in focus stopped (code ${code}); restarting it`, { key: 'helper-restart' }),
