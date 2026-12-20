@@ -29,6 +29,7 @@ public class TrinketFocus {
   [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
   [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO info);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
   // Does this window cover its whole screen, edge to edge? A maximised window does not
   // (it leaves the taskbar, or hangs a few pixels over the edges); the desktop does not count.
   public static bool IsFull(IntPtr h) {
@@ -38,6 +39,9 @@ public class TrinketFocus {
       GetClassName(h, cls, 64);
       string c = cls.ToString();
       if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return false;
+      // A maximised window is never "full screen", even when the taskbar hides itself and
+      // the window therefore reaches every edge.
+      if (IsZoomed(h)) return false;
       RECT r;
       if (!GetWindowRect(h, out r)) return false;
       MONITORINFO info = new MONITORINFO();
